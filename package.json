@@ -6,12 +6,21 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "typecheck": "tsc --noEmit",
+    "start:mock": "NODE_OPTIONS=\"--import ./tests/mock-fetch.mjs\" next start"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "fast-xml-parser": "^5.12.1",
+    "jose": "^6.3.1",
     "next": "16.5.3",
+    "postgres": "^4.3.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
