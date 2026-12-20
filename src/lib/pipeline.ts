@@ -5,10 +5,10 @@ import { isExcluded, normalizeForMatch, NEWS_SOURCES, TREND_SOURCES, type Catego
 import { fetchFeed, type Article } from "./collect/rss";
 import { clusterArticles, type Cluster } from "./collect/cluster";
 import { errorMessage, fetchText } from "./collect/http";
-import { dailymotionFun, googleTrends, redditVideos, wikipediaTop, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
+import { dailymotionFun, googleTrends, tiktokHashtags, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
 import { aiConfigured, selectNews, writeHooks, TONES } from "./ai";
 import { truncate } from "./collect/text";
-import { writeLocalHooks } from "./hooks-local";
+import { subjectOf, writeLocalHooks } from "./hooks-local";
 
 export type Part = "news" | "trends" | "hooks";
 type RunError = { part: string; source?: string; message: string };
@@ -195,13 +195,14 @@ async function runNews(runId: string, errors: RunError[], stats: Record<string, 
 // ───────────── TRENDS ─────────────
 
 const SPORT =
-  /\b(match|matchs|ligue ?1|ligue des champions|champions league|premier league|liga|serie a|bundesliga|coupe de france|mercato|psg|om|ol|losc|asse|fc|real madrid|barcelone|barca|arsenal|chelsea|liverpool|juventus|nba|nfl|tennis|atp|wta|rugby|top 14|handball|basket|f1|formule 1|grand prix|moto ?gp|cyclisme|biathlon|ski|boxe|ufc|euro feminin|mondial|jo|vs)\b|\s[–-]\s/;
+  /\b(match|matchs|ligue ?1|ligue des champions|champions league|premier league|liga|serie a|bundesliga|coupe de france|mercato|psg|om|ol|losc|asse|fc|real madrid|barcelone|barca|arsenal|chelsea|liverpool|juventus|nba|nfl|tennis|atp|wta|rugby|top 14|handball|basket|f1|formule 1|grand prix|moto ?gp|cyclisme|biathlon|ski|boxe|ufc|euro feminin|mondial|jo|vs|athletisme|supercoupe|coupe|championnat|finale|ballon d.or|transfert|entraineur|selectionneur|marathon|natation|judo|golf|olympique)\b|\s[–-]\s/;
 
 const SIGNAL_PLATFORM: Partial<Record<TrendSourceId, string>> = {
-  "google-trends": "Recherches Google", wikipedia: "Wikipédia", "reddit-tiktok": "TikTok · via Reddit", "reddit-funny": "Reddit", dailymotion: "Dailymotion", youtube: "YouTube",
+  tiktok: "TikTok", news: "Actu qui buzz", "google-trends": "Recherches Google", wikipedia: "Wikipédia", "reddit-tiktok": "TikTok · via Reddit", "reddit-funny": "Reddit", dailymotion: "Dailymotion", youtube: "YouTube",
 };
 const SIGNAL_WHY: Partial<Record<TrendSourceId, string>> = {
   "google-trends": "Recherche qui explose en France aujourd'hui.",
+  tiktok: "Hashtag en forte hausse sur TikTok en France.",
   wikipedia: "Une des pages les plus lues en France hier : tout le monde cherche à comprendre.",
 };
 
@@ -228,11 +229,9 @@ const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** TREND = 10 trending subjects (what France searches and reads) + 10 trending funny videos. */
 async function runTrends(runId: string, errors: RunError[], stats: Record<string, unknown>) {
   const collectors: [TrendSourceId, () => Promise<VideoSignal[]>][] = [
+    ["tiktok", tiktokHashtags],
     ["google-trends", googleTrends],
-    ["wikipedia", wikipediaTop],
     ["dailymotion", dailymotionFun],
-    ["reddit-tiktok", () => redditVideos("TikTokCringe", "reddit-tiktok")],
-    ["reddit-funny", () => redditVideos("funny", "reddit-funny")],
   ];
   if (env.youtubeKey()) collectors.push(["youtube", youtubeComedy]);
   await stage(runId, "trends", "lecture des signaux");
@@ -258,11 +257,17 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
   stats.signals = signals;
 
   const notSport = (x: Signal) => !SPORT.test(normalizeForMatch(`${x.label} ${x.detail ?? ""}`));
-  // Google first (it says why the subject trends), Wikipedia to complete.
+  // The day's most covered stories (outside sport) complete the subjects, with their headline as explanation.
+  const buzz: Signal[] = (
+    await db()<{ title: string; category: string; sources: { name: string; url: string }[] }[]>`
+      select title, category, sources from news_items where run_id = (select run_id from news_items order by created_at desc limit 1) order by rank`
+  )
+    .map((n) => ({ source: "news" as TrendSourceId, label: subjectOf(n.title), detail: n.sources.length > 1 ? `${n.sources.length} médias en parlent aujourd'hui.` : undefined, url: n.sources[0]?.url, metric: undefined, at: new Date().toISOString() }))
+    .filter(notSport);
+  const tiktok = (by.tiktok ?? []).filter(notSport);
   const google = (by["google-trends"] ?? []).filter(notSport);
-  const wiki = (by.wikipedia ?? []).filter(notSport).filter((x) => !/^\d{4}$|^Liste |^Décès en /.test(x.label));
-  const subjects = interleave([google, google.slice(1), wiki], 10, (x) => normalizeForMatch(x.label));
-  const videos = interleave([by.youtube ?? [], by.dailymotion ?? [], by["reddit-tiktok"] ?? [], by["reddit-funny"] ?? []], 10, (x) => x.url ?? x.label);
+  const subjects = interleave([tiktok, google, buzz], 10, (x) => normalizeForMatch(x.label));
+  const videos = interleave([by.youtube ?? [], by.dailymotion ?? []], 10, (x) => x.url ?? x.label);
   if (subjects.length === 0 && videos.length === 0) throw new Error("Aucune source de tendance n'a répondu");
 
   const sql = db();
@@ -373,10 +378,9 @@ export async function executeRun(runId: string, parts: Part[] = ["news", "trends
 
   let status = "error";
   try {
-    await Promise.all([
-      parts.includes("news") ? guard("news", withTimeout(runNews(run.id, errors, stats), 150_000, "Actualités")) : null,
-      parts.includes("trends") ? guard("trends", withTimeout(runTrends(run.id, errors, stats), 90_000, "Tendances")) : null,
-    ]);
+    // News first: trending subjects reuse the day's most covered stories.
+    if (parts.includes("news")) await guard("news", withTimeout(runNews(run.id, errors, stats), 150_000, "Actualités"));
+    if (parts.includes("trends")) await guard("trends", withTimeout(runTrends(run.id, errors, stats), 90_000, "Tendances"));
     if (parts.includes("hooks") && !failed.includes("news")) {
       await guard("hooks", withTimeout(generateHookBatch().then((r) => void (stats.hooks = r.count)), 90_000, "Hooks"));
     }

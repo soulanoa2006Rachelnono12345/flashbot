@@ -62,8 +62,8 @@ export default async function TrendPage({ searchParams }: { searchParams: Promis
 
       <p className="px-1 text-[11px] leading-relaxed text-[var(--color-muted)]">
         {active === "videos"
-          ? "TikTok et Instagram ne partagent pas leurs tendances : FLASHBOT reprend les vidéos drôles les plus vues et partagées du jour (Dailymotion, Reddit, YouTube)."
-          : "Les sujets que la France recherche et lit le plus aujourd'hui (recherches Google, Wikipédia). Le sport est mis de côté."}
+          ? "TikTok et Instagram ne partagent pas leurs vidéos tendance : FLASHBOT reprend les vidéos drôles les plus vues du jour sur les plateformes ouvertes."
+          : "Hashtags qui montent sur TikTok, recherches qui explosent sur Google et actus reprises par le plus de médias. Le sport est mis de côté."}
       </p>
     </div>
   );

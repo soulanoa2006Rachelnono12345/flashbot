@@ -92,7 +92,14 @@ export type VideoSignal = Signal & { image?: string; channel?: string };
 export async function dailymotionFun(): Promise<VideoSignal[]> {
   type R = { list: { id: string; title: string; thumbnail_480_url?: string; views_total?: number; "owner.screenname"?: string; created_time?: number; url: string }[] };
   const fields = "id,title,thumbnail_480_url,views_total,owner.screenname,created_time,url";
-  const r = await fetchJson<R>(`https://api.dailymotion.com/videos?fields=${fields}&channel=fun&country=fr&sort=trending&limit=25`);
+  const [fr, lang] = await Promise.allSettled([
+    fetchJson<R>(`https://api.dailymotion.com/videos?fields=${fields}&channel=fun&country=fr&sort=trending&limit=30`),
+    fetchJson<R>(`https://api.dailymotion.com/videos?fields=${fields}&channel=fun&languages=fr&sort=trending&limit=30`),
+  ]);
+  const items = [...(fr.status === "fulfilled" ? fr.value.list : []), ...(lang.status === "fulfilled" ? lang.value.list : [])];
+  if (!items.length && fr.status === "rejected") throw fr.reason;
+  const seen = new Set<string>();
+  const r = { list: items.filter((v) => !seen.has(v.id) && seen.add(v.id)) };
   return r.list.map((v) => ({
     source: "dailymotion" as const,
     label: truncate(stripHtml(v.title), 160),
@@ -141,4 +148,39 @@ export async function youtubeComedy(): Promise<VideoSignal[]> {
     image: v.snippet.thumbnails?.high?.url,
     at: v.snippet.publishedAt,
   }));
+}
+
+/** Finds every array of objects holding `key` anywhere inside a JSON value. */
+function findArrays(node: unknown, key: string, out: Record<string, unknown>[][] = []): Record<string, unknown>[][] {
+  if (Array.isArray(node)) {
+    if (node.length && node.every((x) => x && typeof x === "object" && key in (x as object))) out.push(node as Record<string, unknown>[]);
+    for (const x of node) findArrays(x, key, out);
+  } else if (node && typeof node === "object") {
+    for (const v of Object.values(node)) findArrays(v, key, out);
+  }
+  return out;
+}
+
+/** Trending TikTok hashtags in France, read from the public TikTok Creative Center page. */
+export async function tiktokHashtags(): Promise<Signal[]> {
+  const html = await fetchText("https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/fr", {
+    headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "accept-language": "fr-FR,fr;q=0.9" },
+  });
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error("Page TikTok sans données (format changé ?)");
+  const data = JSON.parse(m[1]) as unknown;
+  const list = findArrays(data, "hashtagName")[0] ?? findArrays(data, "hashtag_name")[0];
+  if (!list?.length) throw new Error("Aucun hashtag trouvé dans la page TikTok");
+  return list.slice(0, 20).map((h) => {
+    const name = String(h.hashtagName ?? h.hashtag_name ?? "");
+    const views = Number(h.videoViews ?? h.video_views ?? 0);
+    const posts = Number(h.publishCnt ?? h.publish_cnt ?? 0);
+    return {
+      source: "tiktok" as const,
+      label: `#${name}`,
+      metric: views ? `${views.toLocaleString("fr-FR")} vues` : posts ? `${posts.toLocaleString("fr-FR")} publications` : undefined,
+      url: `https://www.tiktok.com/tag/${encodeURIComponent(name)}`,
+      at: new Date().toISOString(),
+    };
+  });
 }
