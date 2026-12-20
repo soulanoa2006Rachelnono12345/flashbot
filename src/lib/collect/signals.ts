@@ -1,7 +1,7 @@
 import "server-only";
 import { XMLParser } from "fast-xml-parser";
 import { fetchJson, fetchText } from "./http";
-import { stripHtml, truncate } from "./text";
+import { looksEnglish, stripHtml, truncate } from "./text";
 import { env } from "../env";
 import type { TrendSourceId } from "../sources";
 
@@ -86,6 +86,7 @@ export async function youtubeTrending(): Promise<Signal[]> {
 
 // ───────────── Funny videos ─────────────
 
+
 export type VideoSignal = Signal & { image?: string; channel?: string };
 
 /** Dailymotion's trending "fun" videos in France (public API, no key). */
@@ -96,7 +97,8 @@ export async function dailymotionFun(): Promise<VideoSignal[]> {
     fetchJson<R>(`https://api.dailymotion.com/videos?fields=${fields}&channel=fun&country=fr&sort=trending&limit=30`),
     fetchJson<R>(`https://api.dailymotion.com/videos?fields=${fields}&channel=fun&languages=fr&sort=trending&limit=30`),
   ]);
-  const items = [...(fr.status === "fulfilled" ? fr.value.list : []), ...(lang.status === "fulfilled" ? lang.value.list : [])];
+  // French-language videos first, then what is trending in France.
+  const items = [...(lang.status === "fulfilled" ? lang.value.list : []), ...(fr.status === "fulfilled" ? fr.value.list : [])].filter((v) => !looksEnglish(v.title));
   if (!items.length && fr.status === "rejected") throw fr.reason;
   const seen = new Set<string>();
   const r = { list: items.filter((v) => !seen.has(v.id) && seen.add(v.id)) };

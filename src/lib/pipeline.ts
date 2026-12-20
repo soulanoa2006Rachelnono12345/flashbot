@@ -5,7 +5,7 @@ import { isExcluded, normalizeForMatch, NEWS_SOURCES, TREND_SOURCES, type Catego
 import { fetchFeed, type Article } from "./collect/rss";
 import { clusterArticles, type Cluster } from "./collect/cluster";
 import { errorMessage, fetchText } from "./collect/http";
-import { dailymotionFun, googleTrends, tiktokHashtags, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
+import { dailymotionFun, googleTrends, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
 import { aiConfigured, selectNews, writeHooks, TONES } from "./ai";
 import { truncate } from "./collect/text";
 import { subjectOf, writeLocalHooks } from "./hooks-local";
@@ -229,7 +229,6 @@ const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** TREND = 10 trending subjects (what France searches and reads) + 10 trending funny videos. */
 async function runTrends(runId: string, errors: RunError[], stats: Record<string, unknown>) {
   const collectors: [TrendSourceId, () => Promise<VideoSignal[]>][] = [
-    ["tiktok", tiktokHashtags],
     ["google-trends", googleTrends],
     ["dailymotion", dailymotionFun],
   ];

@@ -2,6 +2,7 @@
 // news titles with hand-written templates per tone. Never adds facts: the only
 // information in a hook is the outlet's own headline (attributed when single-source).
 import { normalizeForMatch } from "./sources";
+import { looksEnglish } from "./collect/text";
 
 export const LOCAL_TONES = ["pertinence", "choc", "humour"] as const;
 export type LocalTone = (typeof LOCAL_TONES)[number];
@@ -104,7 +105,7 @@ export function writeLocalHooks(news: HookNews[], tone: LocalTone, avoid: string
   const avoidSet = new Set(avoid);
   const eligible = news.filter((n) => {
     const t = normalizeForMatch(n.title);
-    if (NOT_A_STORY.test(t)) return false;
+    if (NOT_A_STORY.test(t) || looksEnglish(n.title)) return false;
     if (tone === "humour") return !GRAVE.test(t);
     if (tone === "choc") return !DEATH.test(t);
     return true;

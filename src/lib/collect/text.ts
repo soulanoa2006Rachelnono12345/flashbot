@@ -56,3 +56,16 @@ export function normalizeTokens(title: string): string[] {
     .split(/\s+/)
     .filter((t) => t.length > 2 && !STOP.has(t));
 }
+
+const EN = new Set(["the", "of", "this", "is", "what", "and", "to", "by", "full", "english", "sub", "you", "my", "with", "for", "how", "song", "episode", "ep", "who", "your", "when", "in", "on"]);
+const FR = new Set(["le", "la", "les", "de", "des", "du", "un", "une", "et", "est", "pour", "avec", "sur", "dans", "qui", "que", "pas", "au", "aux", "à", "en", "ce", "son", "sa", "ses"]);
+/** Rough language guess on a title: the app is for a French-speaking audience. */
+export function looksEnglish(title: string): boolean {
+  const words = title.toLowerCase().split(/[^a-zà-ÿ']+/).filter(Boolean);
+  let en = 0, fr = 0;
+  for (const w of words) {
+    if (EN.has(w)) en++;
+    if (FR.has(w)) fr++;
+  }
+  return (en >= 2 && en > fr) || (en >= 1 && fr === 0 && !/[à-ÿ]/i.test(title));
+}
