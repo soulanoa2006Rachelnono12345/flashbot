@@ -195,7 +195,12 @@ const HookSchema = z.object({
 });
 export type AiHook = z.infer<typeof HookSchema>["hooks"][number];
 
-export const TONES = ["naturel", "punchy", "pédagogique", "humour", "sérieux"] as const;
+export const TONES = ["pertinence", "choc", "humour"] as const;
+const TONE_GUIDE: Record<string, string> = {
+  pertinence: "clair et utile : pourquoi ce sujet compte pour la personne qui regarde",
+  choc: "percutant, effet de surprise, sans exagérer les faits ni être macabre",
+  humour: "léger et drôle, jamais sur un drame, des morts ou des victimes (choisis alors un autre sujet)",
+};
 
 export async function writeHooks(topics: { title: string; summary: string; facts: string[]; status: string }[], tone: string, avoid: string[]) {
   const { data } = await structured(HookSchema, {
@@ -204,7 +209,7 @@ ${RULES}
 - Une accroche doit pouvoir être prononcée naturellement face caméra : oral, phrases courtes, pas de jargon marketing, pas de "Incroyable !!!", pas de promesse que la vidéo ne tiendra pas.
 - Un chiffre cité doit venir des faits fournis. Si le sujet n'est pas confirmé, l'accroche ne doit pas le présenter comme certain.`,
     user: `Écris 5 accroches, chacune sur un sujet différent si possible, avec 5 techniques différentes parmi : ${HOOK_TECHNIQUES.join(", ")}.
-Ton demandé : ${tone}.
+Ton demandé : ${tone} (${TONE_GUIDE[tone] ?? tone}).
 ${avoid.length ? `Évite de répéter ces accroches déjà proposées :\n${avoid.map((a) => `- ${a}`).join("\n")}\n` : ""}
 Sujets du jour :
 ${topics.map((t, i) => `[${i}] ${t.title} (${t.status}) — ${t.summary} Faits : ${t.facts.join(" ; ")}`).join("\n")}`,

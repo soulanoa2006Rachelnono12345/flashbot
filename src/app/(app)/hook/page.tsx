@@ -1,5 +1,4 @@
 import { favoriteRefs, latestHooks } from "@/lib/queries";
-import { aiConfigured } from "@/lib/ai";
 import { dateTime } from "@/lib/format";
 import { HookBoard } from "@/components/hook-board";
 import { Empty } from "@/components/empty";
@@ -8,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export default async function HookPage() {
   const [hooks, saved] = await Promise.all([latestHooks(), favoriteRefs()]);
-  const ai = aiConfigured();
   return (
     <div className="tab-hook space-y-4">
       <div>
@@ -18,10 +16,10 @@ export default async function HookPage() {
       </div>
       {hooks.length === 0 && (
         <Empty title="Aucune accroche pour l'instant">
-          {ai ? "Les hooks sont générés à partir des actualités. Lancez une actualisation ou appuyez sur le bouton ci-dessous." : "La génération d'accroches nécessite la clé ANTHROPIC_API_KEY (voir le guide d'installation)."}
+          Choisissez un ton puis appuyez sur le bouton : 5 accroches sont écrites à partir des actualités du jour.
         </Empty>
       )}
-      <HookBoard initial={hooks} savedIds={saved} aiReady={ai} />
+      <HookBoard initial={hooks} savedIds={saved} />
     </div>
   );
 }

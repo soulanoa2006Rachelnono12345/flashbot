@@ -1,13 +1,14 @@
 import "server-only";
 import { db } from "./db";
 import { editionDate, env } from "./env";
-import { NEWS_SOURCES, TREND_SOURCES, type Category, type TrendSourceId } from "./sources";
+import { isExcluded, NEWS_SOURCES, TREND_SOURCES, type Category, type TrendSourceId } from "./sources";
 import { fetchFeed, type Article } from "./collect/rss";
 import { clusterArticles, type Cluster } from "./collect/cluster";
 import { errorMessage, fetchText } from "./collect/http";
 import { googleTrends, reddit, wikipediaTop, youtubeTrending, type Signal } from "./collect/signals";
 import { aiConfigured, detectTrends, selectNews, writeHooks, TONES } from "./ai";
 import { truncate } from "./collect/text";
+import { writeLocalHooks } from "./hooks-local";
 
 export type Part = "news" | "trends" | "hooks";
 type RunError = { part: string; source?: string; message: string };
@@ -98,6 +99,7 @@ async function collectArticles(runId: string, errors: RunError[]): Promise<{ art
 
   const cutoff = Date.now() - FRESH_HOURS * 3.6e6;
   const fresh = all.filter((a) => {
+    if (isExcluded(`${a.title} ${a.summary}`)) return false;
     const t = a.publishedAt ? new Date(a.publishedAt).getTime() : firstSeen.get(a.url) ?? Date.now();
     return t >= cutoff && t <= Date.now() + 3.6e6;
   });
@@ -208,7 +210,7 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
       const id = collectors[i][0];
       const name = TREND_SOURCES.find((s) => s.id === id)!.name;
       if (r.status === "fulfilled") {
-        signals.push(...r.value.slice(0, 15));
+        signals.push(...r.value.filter((x) => !isExcluded(`${x.label} ${x.detail ?? ""}`)).slice(0, 15));
         await setSourceStatus(id, name, "trend", { ok: true, count: r.value.length });
       } else {
         const message = errorMessage(r.reason);
@@ -242,7 +244,7 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
   for (const [u, v] of seenUrls) allowed.set(u, v.title);
   const sql = db();
   const today = editionDate();
-  const rows = trends.map((t, i) => {
+  const rows = trends.filter((t) => !isExcluded(`${t.name} ${t.description}`)).map((t, i) => {
     const evidence = t.evidence
       .map((e) => {
         const sig = refd.find((s) => s.ref === e.trim());
@@ -315,22 +317,33 @@ async function saveSignalTrends(runId: string, signals: Signal[], stats: Record<
 
 // ───────────── HOOKS ─────────────
 
-export async function generateHookBatch(tone: string = "naturel"): Promise<{ batchId: string; count: number }> {
+export async function generateHookBatch(tone: string = "pertinence"): Promise<{ batchId: string; count: number; ai: boolean }> {
   const sql = db();
-  const safeTone = (TONES as readonly string[]).includes(tone) ? tone : "naturel";
-  const news = await sql<{ id: string; title: string; summary: string; facts: string[]; status: string; virality: string | null }[]>`
-    select id, title, summary, facts, status, virality from news_items
+  const safeTone = ((TONES as readonly string[]).includes(tone) ? tone : "pertinence") as (typeof TONES)[number];
+  const news = await sql<{ id: string; title: string; summary: string; facts: string[]; status: string; category: string; sources: { name: string }[] }[]>`
+    select id, title, summary, facts, status, category, sources from news_items
     where run_id = (select run_id from news_items order by created_at desc limit 1) order by rank limit 10`;
   if (news.length === 0) throw new Error("Aucune actualité disponible pour générer des hooks");
   const avoid = (await sql<{ text: string }[]>`select text from hooks order by created_at desc limit 15`).map((r) => r.text);
-  const hooks = await writeHooks(news, safeTone, avoid);
+
+  let rows: { text: string; technique: string; news_item_id: string | null; topic: string | null }[] = [];
+  let ai = false;
+  if (aiConfigured()) {
+    try {
+      const hooks = await writeHooks(news, safeTone, avoid);
+      rows = hooks.map((h) => ({ text: h.text, technique: h.technique, news_item_id: news[h.news_index]?.id ?? null, topic: news[h.news_index]?.title ?? null }));
+      ai = true;
+    } catch (e) {
+      console.error("[hooks] AI failed, using templates", e);
+    }
+  }
+  if (rows.length === 0) {
+    rows = writeLocalHooks(news, safeTone, avoid).map((h) => ({ text: h.text, technique: h.technique, news_item_id: h.news.id, topic: h.news.title }));
+  }
+  if (rows.length === 0) throw new Error("Pas assez d'actualités adaptées à ce ton : essayez un autre ton");
   const batchId = crypto.randomUUID();
-  const rows = hooks.map((h, i) => ({
-    batch_id: batchId, position: i, text: h.text, technique: h.technique, tone: safeTone,
-    news_item_id: news[h.news_index]?.id ?? null, topic: news[h.news_index]?.title ?? null,
-  }));
-  await sql`insert into hooks ${sql(rows)}`;
-  return { batchId, count: rows.length };
+  await sql`insert into hooks ${sql(rows.map((r, i) => ({ ...r, batch_id: batchId, position: i, tone: safeTone })))}`;
+  return { batchId, count: rows.length, ai };
 }
 
 // ───────────── ORCHESTRATION ─────────────
@@ -388,9 +401,8 @@ export async function executeRun(runId: string, parts: Part[] = ["news", "trends
       parts.includes("news") ? guard("news", withTimeout(runNews(run.id, errors, stats), 150_000, "Actualités")) : null,
       parts.includes("trends") ? guard("trends", withTimeout(runTrends(run.id, errors, stats), 90_000, "Tendances")) : null,
     ]);
-    if (parts.includes("hooks")) {
-      if (!aiConfigured()) errors.push({ part: "hooks", source: "Claude", message: "ANTHROPIC_API_KEY absente : hooks non générés" });
-      else await guard("hooks", withTimeout(generateHookBatch().then((r) => void (stats.hooks = r.count)), 90_000, "Hooks"));
+    if (parts.includes("hooks") && !failed.includes("news")) {
+      await guard("hooks", withTimeout(generateHookBatch().then((r) => void (stats.hooks = r.count)), 90_000, "Hooks"));
     }
     status = failed.length === parts.length ? "error" : failed.length || errors.length ? "partial" : "success";
   } catch (e) {

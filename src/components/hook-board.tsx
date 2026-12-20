@@ -6,11 +6,15 @@ import { CopyButton } from "./copy-button";
 import { FavButton } from "./fav-button";
 import { IconRefresh, IconSpark } from "./icons";
 
-const TONES = ["naturel", "punchy", "pédagogique", "humour", "sérieux"];
+const TONES = [
+  { id: "pertinence", label: "🎯 Pertinence" },
+  { id: "choc", label: "⚡ Choc" },
+  { id: "humour", label: "😄 Humour" },
+];
 
-export function HookBoard({ initial, savedIds, aiReady }: { initial: Hook[]; savedIds: string[]; aiReady: boolean }) {
+export function HookBoard({ initial, savedIds }: { initial: Hook[]; savedIds: string[] }) {
   const [hooks, setHooks] = useState(initial);
-  const [tone, setTone] = useState(initial[0]?.tone ?? "naturel");
+  const [tone, setTone] = useState(TONES.some((t) => t.id === initial[0]?.tone) ? initial[0].tone! : "pertinence");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -33,8 +37,8 @@ export function HookBoard({ initial, savedIds, aiReady }: { initial: Hook[]; sav
     <div className="space-y-4">
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
         {TONES.map((t) => (
-          <button key={t} onClick={() => setTone(t)} className={`chip border px-3 py-1.5 text-xs capitalize ${tone === t ? "border-[var(--color-hook)] bg-[var(--color-hook)]/15 text-white" : "border-[var(--color-line)] text-[var(--color-muted)]"}`}>
-            {t}
+          <button key={t.id} onClick={() => setTone(t.id)} className={`chip border px-3.5 py-2 text-sm ${tone === t.id ? "border-[var(--color-hook)] bg-[var(--color-hook)]/15 text-white" : "border-[var(--color-line)] text-[var(--color-muted)]"}`}>
+            {t.label}
           </button>
         ))}
       </div>
@@ -55,11 +59,10 @@ export function HookBoard({ initial, savedIds, aiReady }: { initial: Hook[]; sav
         </article>
       ))}
 
-      <button onClick={regenerate} disabled={busy || !aiReady} className="btn btn-accent w-full py-4 text-[15px]">
+      <button onClick={regenerate} disabled={busy} className="btn btn-accent w-full py-4 text-[15px]">
         {busy ? <IconRefresh size={18} className="spin" /> : <IconSpark size={18} />}
         {busy ? "Écriture en cours…" : "Générer 5 nouveaux hooks"}
       </button>
-      {!aiReady && <p className="text-center text-xs text-[var(--color-muted)]">Nécessite la clé ANTHROPIC_API_KEY.</p>}
       {err && <p className="text-center text-xs text-red-400">{err}</p>}
     </div>
   );

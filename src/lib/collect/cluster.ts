@@ -1,5 +1,6 @@
 import type { Article } from "./rss";
 import { normalizeTokens } from "./text";
+import { FOCUS_TOPICS, normalizeForMatch } from "../sources";
 
 export type Cluster = {
   id: number;
@@ -52,8 +53,10 @@ export function clusterArticles(articles: Article[], now = Date.now()): Cluster[
       const newest = dates.sort().at(-1) ?? null;
       const hours = newest ? (now - new Date(newest).getTime()) / 3.6e6 : 24;
       const lang = new Set(g.articles.map((a) => a.lang));
+      const text = normalizeForMatch(g.articles.slice(0, 6).map((a) => a.title).join(" "));
+      const focus = FOCUS_TOPICS.some((f) => f.re.test(text)) ? 4 : 0;
       const score =
-        weightSum * 2 + (byOutlet.size >= 3 ? 2 : 0) + Math.max(0, 3 - hours / 8) + (lang.has("fr") ? 1 : 0) + (lang.size > 1 ? 1 : 0);
+        focus + weightSum * 2 + (byOutlet.size >= 3 ? 2 : 0) + Math.max(0, 3 - hours / 8) + (lang.has("fr") ? 1 : 0) + (lang.size > 1 ? 1 : 0);
       return { id: i, articles: g.articles, outlets: [...byOutlet.keys()], score: Math.round(score * 10) / 10, newest, lang };
     })
     .sort((a, b) => b.score - a.score)

@@ -25,6 +25,9 @@ export const NEWS_SOURCES: NewsSource[] = [
   { id: "gn-monde", name: "Google News · Monde", url: gnTopic("WORLD"), lang: "fr", aggregator: true, category: "international" },
   { id: "gn-eco", name: "Google News · Économie", url: gnTopic("BUSINESS"), lang: "fr", aggregator: true, category: "économie" },
   { id: "gn-tech", name: "Google News · Tech", url: gnTopic("TECHNOLOGY"), lang: "fr", aggregator: true, category: "tech & IA" },
+  { id: "gn-faitsdivers", name: "Google News · Faits divers", url: gn("faits divers when:1d"), lang: "fr", aggregator: true, category: "société" },
+  { id: "gn-politique", name: "Google News · Politique française", url: gn("gouvernement OR Assemblée nationale OR Élysée when:1d"), lang: "fr", aggregator: true, category: "politique" },
+  { id: "gn-ecomonde", name: "Google News · Économie mondiale", url: gn("économie mondiale OR marchés OR Bourse when:1d"), lang: "fr", aggregator: true, category: "économie" },
   // Agencies (no free public RSS: reached through Google News)
   { id: "gn-reuters", name: "Reuters (via Google News)", url: gn("site:reuters.com when:1d", "en"), lang: "en", aggregator: true, weight: 1.5 },
   { id: "gn-afp", name: "AFP (via Google News)", url: gn("AFP when:1d"), lang: "fr", aggregator: true, weight: 1.3 },
@@ -78,3 +81,32 @@ export const MANUAL_TREND_LINKS = [
   { name: "Google Trends · France", url: "https://trends.google.fr/trending?geo=FR" },
   { name: "Instagram · Reels tendance", url: "https://www.instagram.com/reels/" },
 ];
+
+// ───────────── Editorial preferences ─────────────
+// Matched on lowercase text without accents (see normalizeForMatch).
+
+/** Topics never shown (news, trends, hooks). */
+export const EXCLUDED_TOPICS =
+  /\b(israel\w*|gaza\w*|palestin\w*|hamas|hezbollah|netanyah\w*|cisjordanie|west bank|tel[- ]aviv|jerusalem|tsahal|idf|knesset|eisenkot|lapid|gantz|sionis\w*|antisionis\w*)\b/;
+
+/** Preferred topics get a ranking boost: world economy, French politics, faits divers. */
+export const FOCUS_TOPICS: { label: string; re: RegExp }[] = [
+  {
+    label: "économie",
+    re: /\b(econom\w*|bourse|marches?|inflation|croissance|recession|pib|bce|fed|banque centrale|taux|dollar|euro|wall street|cac ?40|petrole|commerce|douane\w*|tarifs?|entreprises?|emploi|chomage|faillite|dette|budget|impots?|salaires?|economy|markets?|stocks?|tariffs?|trade|inflation|oil)\b/,
+  },
+  {
+    label: "politique française",
+    re: /\b(gouvernement|assemblee|senat|ministre|elysee|matignon|macron|premier ministre|presidentielle|deputes?|senateurs?|lfi|rassemblement national|insoumis\w*|motion de censure|49[.,]3|municipales|legislatives|parti socialiste|republicains)\b/,
+  },
+  {
+    label: "faits divers",
+    re: /\b(faits? divers|police|gendarm\w*|enquete|interpell\w*|mis en examen|garde a vue|proces|tribunal|meurtre|homicide|agression|accident|incendie|disparition|disparu\w*|braquage|vol|cambriolage|condamne\w*|ecroue\w*|suspect)\b/,
+  },
+];
+
+export function normalizeForMatch(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+export const isExcluded = (text: string) => EXCLUDED_TOPICS.test(normalizeForMatch(text));
