@@ -138,10 +138,12 @@ export async function youtubeComedy(): Promise<VideoSignal[]> {
   const key = env.youtubeKey();
   if (!key) throw new Error("YOUTUBE_API_KEY non configurée (optionnel)");
   type R = { items: { id: string; snippet: { title: string; channelTitle: string; publishedAt: string; thumbnails?: { high?: { url: string } } }; statistics: { viewCount?: string } }[] };
-  const r = await fetchJson<R>(
-    `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=FR&videoCategoryId=23&maxResults=25&key=${encodeURIComponent(key)}`,
-  );
-  return r.items.map((v) => ({
+  const chart = (category: number) =>
+    fetchJson<R>(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=FR&videoCategoryId=${category}&maxResults=25&key=${encodeURIComponent(key)}`);
+  // 23 = Comedy; some regions have no comedy chart, then 24 = Entertainment.
+  let r = await chart(23).catch(() => null);
+  if (!r?.items?.length) r = await chart(24);
+  return r.items.filter((v) => !looksEnglish(v.snippet.title)).map((v) => ({
     source: "youtube" as const,
     label: truncate(v.snippet.title, 160),
     channel: v.snippet.channelTitle,
