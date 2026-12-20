@@ -18,7 +18,7 @@ export default function LoginPage() {
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           if (r.ok) window.location.href = "/news";
           else {
-            setErr((await r.json().catch(() => ({}))).error ?? "Erreur");
+            setErr((await r.json().catch(() => ({}))).error ?? `Erreur serveur (${r.status}) : voir les logs Vercel`);
             setBusy(false);
           }
         }}
@@ -33,6 +33,8 @@ export default function LoginPage() {
         <input
           type="password"
           autoComplete="current-password"
+          autoCapitalize="none"
+          autoCorrect="off"
           value={pw}
           onChange={(e) => setPw(e.target.value)}
           placeholder="Mot de passe"
