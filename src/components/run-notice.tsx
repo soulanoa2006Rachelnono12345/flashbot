@@ -8,10 +8,15 @@ export async function RunNotice({ part }: { part: "news" | "trends" | "hooks" })
   if (!last) {
     return <p>La première collecte démarre automatiquement à l&apos;ouverture de l&apos;app. Les résultats s&apos;affichent ici dès qu&apos;elle est terminée (1 à 3 minutes).</p>;
   }
-  if (last.status === "running") {
-    return <p>Collecte en cours depuis {dateTime(last.started_at)}… Les résultats apparaîtront ici automatiquement.</p>;
-  }
   const full = await runById(last.id);
+  if (last.status === "running") {
+    const step = full?.stats?.[`stage_${part}`] as string | undefined;
+    return (
+      <p>
+        Collecte en cours depuis {dateTime(last.started_at)}{step ? <> — étape : <b>{step}</b></> : ""}… Les résultats apparaîtront ici automatiquement.
+      </p>
+    );
+  }
   const errs = (full?.errors ?? []).filter((e) => e.part === part || e.part === "run").slice(0, 4);
   return (
     <div className="space-y-2">

@@ -14,7 +14,12 @@ type RunError = { part: string; source?: string; message: string };
 
 const FRESH_HOURS = 36;
 
-async function setSourceStatus(id: string, name: string, kind: "news" | "trend", result: { ok: true; count: number } | { ok: false; error: string }) {
+/** Source health is informative only: a slow or failed write must not hold up the run. */
+async function setSourceStatus(...args: Parameters<typeof writeSourceStatus>) {
+  await withTimeout(writeSourceStatus(...args), 10000, "État des sources").catch(() => {});
+}
+
+async function writeSourceStatus(id: string, name: string, kind: "news" | "trend", result: { ok: true; count: number } | { ok: false; error: string }) {
   const sql = db();
   if (result.ok) {
     await sql`insert into source_status (source_id, name, kind, ok, last_count, last_ok_at, updated_at)
@@ -27,9 +32,29 @@ async function setSourceStatus(id: string, name: string, kind: "news" | "trend",
   }
 }
 
+// ───────────── RUN TRACKING ─────────────
+
+/** Rejects if the promise takes longer than ms, so a stuck step can never block a run forever. */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => { t = setTimeout(() => reject(new Error(`${label} : bloqué plus de ${Math.round(ms / 1000)} s`)), ms); }),
+  ]).finally(() => clearTimeout(t));
+}
+
+/** Records the step a run is at (visible on the Status page), without ever failing the run. */
+async function stage(runId: string, part: string, step: string) {
+  try {
+    await withTimeout(db()`update runs set stats = stats || ${db().json({ [`stage_${part}`]: step } as never)} where id = ${runId}`, 8000, "suivi");
+  } catch {
+    /* tracking only */
+  }
+}
+
 // ───────────── NEWS ─────────────
 
-async function collectArticles(errors: RunError[]): Promise<{ articles: Article[]; newCount: number }> {
+async function collectArticles(runId: string, errors: RunError[]): Promise<{ articles: Article[]; newCount: number }> {
   const sql = db();
   const results = await Promise.allSettled(NEWS_SOURCES.map((s) => fetchFeed(s)));
   const all: Article[] = [];
@@ -47,6 +72,7 @@ async function collectArticles(errors: RunError[]): Promise<{ articles: Article[
     }),
   );
   if (all.length === 0) return { articles: [], newCount: 0 };
+  await stage(runId, "news", `archivage de ${all.length} articles`);
 
   // Remember every article: first_seen_at tells "new since last refresh" and dates undated items.
   const rows = all.map((a) => ({
@@ -59,12 +85,12 @@ async function collectArticles(errors: RunError[]): Promise<{ articles: Article[
     let inserted = 0;
     for (let i = 0; i < rows.length; i += 400) {
       const chunk = rows.slice(i, i + 400);
-      const r = await sql`insert into articles ${sql(chunk, "url", "source_id", "source_name", "title", "summary", "image_url", "published_at")}
-        on conflict (url) do nothing returning url`;
+      const r = await withTimeout(sql`insert into articles ${sql(chunk, "url", "source_id", "source_name", "title", "summary", "image_url", "published_at")}
+        on conflict (url) do nothing returning url`, 30000, "Archivage des articles");
       inserted += r.length;
     }
     newCount = inserted;
-    const seen = await sql<{ url: string; first_seen_at: Date }[]>`select url, first_seen_at from articles where url = any(${all.map((a) => a.url)})`;
+    const seen = await withTimeout(sql<{ url: string; first_seen_at: Date }[]>`select url, first_seen_at from articles where url = any(${all.map((a) => a.url)})`, 20000, "Lecture des articles");
     for (const r of seen) firstSeen.set(r.url, r.first_seen_at.getTime());
   } catch (e) {
     errors.push({ part: "news", source: "Archivage des articles", message: errorMessage(e) });
@@ -104,7 +130,8 @@ function guessCategory(c: Cluster): Category {
 }
 
 async function runNews(runId: string, errors: RunError[], stats: Record<string, unknown>) {
-  const { articles, newCount } = await collectArticles(errors);
+  await stage(runId, "news", "lecture des sources");
+  const { articles, newCount } = await collectArticles(runId, errors);
   stats.articles = articles.length;
   stats.newArticles = newCount;
   if (articles.length === 0) throw new Error("Aucun article récupéré : toutes les sources ont échoué");
@@ -142,6 +169,7 @@ async function runNews(runId: string, errors: RunError[], stats: Record<string, 
 
   const sql = db();
   const today = editionDate();
+  await stage(runId, "news", "images");
   const prepared = await Promise.all(
     rows.map(async (r, i) => {
       const arts = r.clusters.flatMap((c) => c.articles);
@@ -157,7 +185,8 @@ async function runNews(runId: string, errors: RunError[], stats: Record<string, 
       };
     }),
   );
-  await sql`insert into news_items ${sql(prepared)}`;
+  await stage(runId, "news", "enregistrement");
+  await withTimeout(sql`insert into news_items ${sql(prepared)}`, 30000, "Enregistrement des actualités");
   stats.newsItems = prepared.length;
 }
 
@@ -171,6 +200,7 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
     ["reddit-tiktok", () => reddit("TikTokCringe", "reddit-tiktok")],
   ];
   if (env.youtubeKey()) collectors.push(["youtube", youtubeTrending]);
+  await stage(runId, "trends", "lecture des signaux");
   const results = await Promise.allSettled(collectors.map(([, fn]) => fn()));
   const signals: Signal[] = [];
   await Promise.all(
@@ -278,7 +308,8 @@ async function saveSignalTrends(runId: string, signals: Signal[], stats: Record<
       freshness: fresh ? "vérifiée" : s.at ? "probable" : "non vérifiable", evolution: s.metric ?? null, ai: false,
     };
   });
-  await sql`insert into trends ${sql(rows)}`;
+  await stage(runId, "trends", "enregistrement");
+  await withTimeout(sql`insert into trends ${sql(rows)}`, 30000, "Enregistrement des tendances");
   stats.trends = rows.length;
 }
 
@@ -354,23 +385,29 @@ export async function executeRun(runId: string, parts: Part[] = ["news", "trends
   let status = "error";
   try {
     await Promise.all([
-      parts.includes("news") ? guard("news", runNews(run.id, errors, stats)) : null,
-      parts.includes("trends") ? guard("trends", runTrends(run.id, errors, stats)) : null,
+      parts.includes("news") ? guard("news", withTimeout(runNews(run.id, errors, stats), 150_000, "Actualités")) : null,
+      parts.includes("trends") ? guard("trends", withTimeout(runTrends(run.id, errors, stats), 90_000, "Tendances")) : null,
     ]);
     if (parts.includes("hooks")) {
       if (!aiConfigured()) errors.push({ part: "hooks", source: "Claude", message: "ANTHROPIC_API_KEY absente : hooks non générés" });
-      else await guard("hooks", generateHookBatch().then((r) => void (stats.hooks = r.count)));
+      else await guard("hooks", withTimeout(generateHookBatch().then((r) => void (stats.hooks = r.count)), 90_000, "Hooks"));
     }
     status = failed.length === parts.length ? "error" : failed.length || errors.length ? "partial" : "success";
   } catch (e) {
     errors.push({ part: "run", message: errorMessage(e) });
   } finally {
-    await sql`update runs set status = ${status}, finished_at = now(), stats = ${sql.json(stats as never)}, errors = ${sql.json(errors)} where id = ${run.id}`;
+    await withTimeout(sql`update runs set status = ${status}, finished_at = now(), stats = ${sql.json(stats as never)}, errors = ${sql.json(errors)} where id = ${run.id}`, 20000, "Fin de collecte");
   }
 
-  // housekeeping
-  await sql`delete from articles where first_seen_at < now() - interval '14 days'`;
-  await sql`delete from runs where started_at < now() - interval '90 days'`;
+  // housekeeping (never blocks the result)
+  await withTimeout(
+    Promise.all([
+      sql`delete from articles where first_seen_at < now() - interval '14 days'`,
+      sql`delete from runs where started_at < now() - interval '90 days'`,
+    ]),
+    15000,
+    "Nettoyage",
+  ).catch(() => {});
 
   return { runId: run.id, status, errors, stats: { ...stats, signals: undefined } };
 }
