@@ -88,6 +88,8 @@ create table if not exists trends (
 );
 create index if not exists trends_run_idx on trends (run_id, rank);
 alter table trends add column if not exists ai boolean not null default true;
+alter table trends add column if not exists kind text not null default 'sujet';  -- sujet | video
+alter table trends add column if not exists image_url text;
 
 create table if not exists hooks (
   id uuid primary key default gen_random_uuid(),

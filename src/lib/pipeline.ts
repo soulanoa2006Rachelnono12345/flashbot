@@ -1,12 +1,12 @@
 import "server-only";
 import { db } from "./db";
 import { editionDate, env } from "./env";
-import { isExcluded, NEWS_SOURCES, TREND_SOURCES, type Category, type TrendSourceId } from "./sources";
+import { isExcluded, normalizeForMatch, NEWS_SOURCES, TREND_SOURCES, type Category, type TrendSourceId } from "./sources";
 import { fetchFeed, type Article } from "./collect/rss";
 import { clusterArticles, type Cluster } from "./collect/cluster";
 import { errorMessage, fetchText } from "./collect/http";
-import { googleTrends, reddit, wikipediaTop, youtubeTrending, type Signal } from "./collect/signals";
-import { aiConfigured, detectTrends, selectNews, writeHooks, TONES } from "./ai";
+import { dailymotionFun, googleTrends, redditVideos, wikipediaTop, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
+import { aiConfigured, selectNews, writeHooks, TONES } from "./ai";
 import { truncate } from "./collect/text";
 import { writeLocalHooks } from "./hooks-local";
 
@@ -194,23 +194,59 @@ async function runNews(runId: string, errors: RunError[], stats: Record<string, 
 
 // ───────────── TRENDS ─────────────
 
+const SPORT =
+  /\b(match|matchs|ligue ?1|ligue des champions|champions league|premier league|liga|serie a|bundesliga|coupe de france|mercato|psg|om|ol|losc|asse|fc|real madrid|barcelone|barca|arsenal|chelsea|liverpool|juventus|nba|nfl|tennis|atp|wta|rugby|top 14|handball|basket|f1|formule 1|grand prix|moto ?gp|cyclisme|biathlon|ski|boxe|ufc|euro feminin|mondial|jo|vs)\b|\s[–-]\s/;
+
+const SIGNAL_PLATFORM: Partial<Record<TrendSourceId, string>> = {
+  "google-trends": "Recherches Google", wikipedia: "Wikipédia", "reddit-tiktok": "TikTok · via Reddit", "reddit-funny": "Reddit", dailymotion: "Dailymotion", youtube: "YouTube",
+};
+const SIGNAL_WHY: Partial<Record<TrendSourceId, string>> = {
+  "google-trends": "Recherche qui explose en France aujourd'hui.",
+  wikipedia: "Une des pages les plus lues en France hier : tout le monde cherche à comprendre.",
+};
+
+function interleave<T>(lists: T[][], max: number, key: (x: T) => string): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const queues = lists.map((l) => [...l]);
+  while (out.length < max && queues.some((q) => q.length)) {
+    for (const q of queues) {
+      const x = q.shift();
+      if (!x) continue;
+      const k = key(x);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(x);
+      if (out.length >= max) break;
+    }
+  }
+  return out;
+}
+
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** TREND = 10 trending subjects (what France searches and reads) + 10 trending funny videos. */
 async function runTrends(runId: string, errors: RunError[], stats: Record<string, unknown>) {
-  const collectors: [TrendSourceId, () => Promise<Signal[]>][] = [
+  const collectors: [TrendSourceId, () => Promise<VideoSignal[]>][] = [
     ["google-trends", googleTrends],
     ["wikipedia", wikipediaTop],
-    ["reddit-france", () => reddit("france", "reddit-france")],
-    ["reddit-tiktok", () => reddit("TikTokCringe", "reddit-tiktok")],
+    ["dailymotion", dailymotionFun],
+    ["reddit-tiktok", () => redditVideos("TikTokCringe", "reddit-tiktok")],
+    ["reddit-funny", () => redditVideos("funny", "reddit-funny")],
   ];
-  if (env.youtubeKey()) collectors.push(["youtube", youtubeTrending]);
+  if (env.youtubeKey()) collectors.push(["youtube", youtubeComedy]);
   await stage(runId, "trends", "lecture des signaux");
   const results = await Promise.allSettled(collectors.map(([, fn]) => fn()));
+  const by: Partial<Record<TrendSourceId, VideoSignal[]>> = {};
   const signals: Signal[] = [];
   await Promise.all(
     results.map(async (r, i) => {
       const id = collectors[i][0];
-      const name = TREND_SOURCES.find((s) => s.id === id)!.name;
+      const name = TREND_SOURCES.find((x) => x.id === id)!.name;
       if (r.status === "fulfilled") {
-        signals.push(...r.value.filter((x) => !isExcluded(`${x.label} ${x.detail ?? ""}`)).slice(0, 15));
+        const ok = r.value.filter((x) => x.label && !isExcluded(`${x.label} ${x.detail ?? ""}`));
+        by[id] = ok;
+        signals.push(...ok.slice(0, 15));
         await setSourceStatus(id, name, "trend", { ok: true, count: r.value.length });
       } else {
         const message = errorMessage(r.reason);
@@ -219,100 +255,38 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
       }
     }),
   );
-  const refd = signals.map((s, i) => ({ ...s, ref: `S${i + 1}` }));
-  stats.signals = refd; // raw signals stay visible in the UI even without AI
-  if (!aiConfigured()) {
-    errors.push({ part: "trends", source: "Claude", message: "ANTHROPIC_API_KEY absente : tendances tirées des données brutes, sans analyse" });
-    await saveSignalTrends(runId, refd, stats);
-    return;
-  }
-  const useWeb = env.webSearch();
-  if (refd.length === 0 && !useWeb) throw new Error("Aucun signal de tendance disponible");
-  let detected: Awaited<ReturnType<typeof detectTrends>>;
-  try {
-    detected = await detectTrends(refd, editionDate(), useWeb);
-  } catch (e) {
-    errors.push({ part: "trends", source: "Claude", message: `${errorMessage(e)} — tendances tirées des données brutes` });
-    await saveSignalTrends(runId, refd, stats);
-    return;
-  }
-  const { trends, seenUrls } = detected;
-  if (useWeb) await setSourceStatus("web-search", "Recherche web (Claude)", "trend", { ok: true, count: seenUrls.size });
+  stats.signals = signals;
 
-  const allowed = new Map<string, string>();
-  for (const s of refd) if (s.url) allowed.set(s.url, s.label);
-  for (const [u, v] of seenUrls) allowed.set(u, v.title);
+  const notSport = (x: Signal) => !SPORT.test(normalizeForMatch(`${x.label} ${x.detail ?? ""}`));
+  // Google first (it says why the subject trends), Wikipedia to complete.
+  const google = (by["google-trends"] ?? []).filter(notSport);
+  const wiki = (by.wikipedia ?? []).filter(notSport).filter((x) => !/^\d{4}$|^Liste |^Décès en /.test(x.label));
+  const subjects = interleave([google, google.slice(1), wiki], 10, (x) => normalizeForMatch(x.label));
+  const videos = interleave([by.youtube ?? [], by.dailymotion ?? [], by["reddit-tiktok"] ?? [], by["reddit-funny"] ?? []], 10, (x) => x.url ?? x.label);
+  if (subjects.length === 0 && videos.length === 0) throw new Error("Aucune source de tendance n'a répondu");
+
   const sql = db();
   const today = editionDate();
-  const rows = trends.filter((t) => !isExcluded(`${t.name} ${t.description}`)).map((t, i) => {
-    const evidence = t.evidence
-      .map((e) => {
-        const sig = refd.find((s) => s.ref === e.trim());
-        if (sig) return { label: `${TREND_SOURCES.find((x) => x.id === sig.source)?.name} · ${sig.label}${sig.metric ? ` (${sig.metric})` : ""}`, url: sig.url ?? null };
-        if (allowed.has(e.trim())) return { label: allowed.get(e.trim())!, url: e.trim() };
-        return null; // drop anything we cannot trace back
-      })
-      .filter(Boolean);
-    const exampleUrl = allowed.has(t.example_url) ? t.example_url : null;
-    // Without any traceable evidence, freshness cannot be claimed.
-    const freshness = evidence.length === 0 ? "non vérifiable" : t.freshness;
-    return {
-      run_id: runId, edition_date: today, rank: i + 1, name: t.name, description: t.description, platform: t.platform,
-      why_now: t.why_now, format_example: t.format_example, adaptation: t.adaptation, example_url: exampleUrl,
-      evidence: sql.json(evidence as { label: string; url: string | null }[]), freshness, evolution: t.evolution || null,
-    };
-  });
-  if (rows.length) await sql`insert into trends ${sql(rows)}`;
-  stats.trends = rows.length;
-}
-
-const SIGNAL_PLATFORM: Partial<Record<TrendSourceId, string>> = {
-  "google-trends": "Google (recherches)", wikipedia: "Wikipédia", "reddit-france": "Reddit", "reddit-tiktok": "Reddit · vidéos TikTok", youtube: "YouTube",
-};
-const SIGNAL_WHY: Partial<Record<TrendSourceId, string>> = {
-  "google-trends": "Parmi les recherches qui explosent en France aujourd'hui sur Google.",
-  wikipedia: "Une des pages Wikipédia les plus consultées en France hier : les gens cherchent à comprendre ce sujet.",
-  "reddit-france": "Un des sujets les plus discutés du jour sur r/france.",
-  "reddit-tiktok": "Une des vidéos TikTok les plus partagées du jour sur Reddit.",
-  youtube: "Dans les vidéos tendance YouTube en France.",
-};
-
-/**
- * Without AI: the day's strongest real signals become the trends, one per source in turn
- * (Google Trends first). Everything shown comes straight from the source; nothing is generated.
- */
-async function saveSignalTrends(runId: string, signals: Signal[], stats: Record<string, unknown>) {
-  // Two Google searches first (clearest "what France talks about today" signal), then one per source in turn.
-  const bySource = (id: TrendSourceId) => signals.filter((x) => x.source === id && x.label);
-  const queues = [bySource("google-trends").slice(2), bySource("reddit-tiktok"), bySource("wikipedia"), bySource("reddit-france"), bySource("youtube")];
-  const picked: Signal[] = bySource("google-trends").slice(0, 2);
-  const seen = new Set(picked.map((x) => x.label.toLowerCase()));
-  while (picked.length < 5 && queues.some((q) => q.length)) {
-    for (const q of queues) {
-      const next = q.shift();
-      if (!next || seen.has(next.label.toLowerCase())) continue;
-      seen.add(next.label.toLowerCase());
-      picked.push(next);
-      if (picked.length >= 5) break;
-    }
-  }
-  if (picked.length === 0) throw new Error("Aucune source de tendance n'a répondu");
-  const sql = db();
-  const today = editionDate();
-  const rows = picked.slice(0, 5).map((s, i) => {
-    const fresh = s.at && Date.now() - new Date(s.at).getTime() < 48 * 3.6e6;
-    return {
-      run_id: runId, edition_date: today, rank: i + 1, name: s.label,
-      description: s.detail ? `En lien avec : ${s.detail}` : SIGNAL_WHY[s.source] ?? "Sujet en forte hausse.",
-      platform: SIGNAL_PLATFORM[s.source] ?? s.source, why_now: SIGNAL_WHY[s.source] ?? null,
-      format_example: null, adaptation: null, example_url: s.url ?? null,
-      evidence: sql.json([{ label: `${TREND_SOURCES.find((x) => x.id === s.source)?.name ?? s.source}${s.metric ? ` · ${s.metric}` : ""}`, url: s.url ?? null }]),
-      freshness: fresh ? "vérifiée" : s.at ? "probable" : "non vérifiable", evolution: s.metric ?? null, ai: false,
-    };
-  });
+  const freshness = (x: Signal) => (x.at && Date.now() - new Date(x.at).getTime() < 48 * 3.6e6 ? "vérifiée" : x.at ? "probable" : "non vérifiable");
+  const evidence = (x: Signal) => sql.json([{ label: `${TREND_SOURCES.find((t) => t.id === x.source)?.name ?? x.source}${x.metric ? ` · ${x.metric}` : ""}`, url: x.url ?? null }]);
+  const rows = [
+    ...subjects.map((x, i) => ({
+      run_id: runId, edition_date: today, rank: i + 1, kind: "sujet", name: cap(x.label),
+      description: x.detail ?? SIGNAL_WHY[x.source] ?? "", platform: SIGNAL_PLATFORM[x.source] ?? x.source, why_now: SIGNAL_WHY[x.source] ?? null,
+      format_example: null, adaptation: null, example_url: x.url ?? null, image_url: null,
+      evidence: evidence(x), freshness: freshness(x), evolution: x.metric ?? null, ai: false,
+    })),
+    ...videos.map((x, i) => ({
+      run_id: runId, edition_date: today, rank: i + 1, kind: "video", name: x.label,
+      description: x.channel ? `Par ${x.channel}` : "", platform: SIGNAL_PLATFORM[x.source] ?? x.source, why_now: null,
+      format_example: null, adaptation: null, example_url: x.url ?? null, image_url: x.image ?? null,
+      evidence: evidence(x), freshness: freshness(x), evolution: x.metric ?? null, ai: false,
+    })),
+  ];
   await stage(runId, "trends", "enregistrement");
   await withTimeout(sql`insert into trends ${sql(rows)}`, 30000, "Enregistrement des tendances");
-  stats.trends = rows.length;
+  stats.trends = subjects.length;
+  stats.videos = videos.length;
 }
 
 // ───────────── HOOKS ─────────────
@@ -358,6 +332,8 @@ async function ensureSchema() {
   const sql = db();
   await sql`alter table trends add column if not exists ai boolean not null default true`;
   await sql`alter table hooks add column if not exists position int not null default 0`;
+  await sql`alter table trends add column if not exists kind text not null default 'sujet'`;
+  await sql`alter table trends add column if not exists image_url text`;
   schemaChecked = true;
 }
 

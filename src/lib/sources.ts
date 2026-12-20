@@ -63,14 +63,16 @@ export const CATEGORIES = [
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export type TrendSourceId = "google-trends" | "wikipedia" | "reddit-france" | "reddit-tiktok" | "youtube" | "web-search";
+export type TrendSourceId = "google-trends" | "wikipedia" | "reddit-france" | "reddit-tiktok" | "reddit-funny" | "dailymotion" | "youtube" | "web-search";
 
 export const TREND_SOURCES: { id: TrendSourceId; name: string }[] = [
   { id: "google-trends", name: "Google Trends (France)" },
   { id: "wikipedia", name: "Wikipédia FR · pages les plus vues" },
   { id: "reddit-france", name: "Reddit r/france" },
   { id: "reddit-tiktok", name: "Reddit r/TikTokCringe" },
-  { id: "youtube", name: "YouTube · tendances FR" },
+  { id: "reddit-funny", name: "Reddit r/funny" },
+  { id: "dailymotion", name: "Dailymotion · humour FR" },
+  { id: "youtube", name: "YouTube · humour FR" },
   { id: "web-search", name: "Recherche web (Claude)" },
 ];
 

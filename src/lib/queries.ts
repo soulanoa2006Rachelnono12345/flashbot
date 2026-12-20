@@ -12,7 +12,7 @@ export type NewsItem = {
 export type Trend = {
   id: string; rank: number; name: string; description: string; platform: string; why_now: string | null;
   format_example: string | null; adaptation: string | null; example_url: string | null;
-  evidence: { label: string; url: string | null }[]; freshness: string; evolution: string | null; detected_at: string; ai?: boolean;
+  evidence: { label: string; url: string | null }[]; freshness: string; evolution: string | null; detected_at: string; ai?: boolean; kind?: string; image_url?: string | null;
 };
 export type Hook = { id: string; batch_id: string; text: string; technique: string; topic: string | null; news_item_id: string | null; tone: string | null; created_at: string };
 export type Run = { id: string; trigger: string; parts: string[]; status: string; started_at: string; finished_at: string | null; stats: Record<string, unknown>; errors: { part: string; source?: string; message: string }[] };
