@@ -8,7 +8,7 @@ import { errorMessage, fetchText } from "./collect/http";
 import { dailymotionFun, googleTrends, youtubeComedy, type Signal, type VideoSignal } from "./collect/signals";
 import { aiConfigured, selectNews, writeHooks, TONES } from "./ai";
 import { truncate } from "./collect/text";
-import { subjectOf, writeLocalHooks } from "./hooks-local";
+import { subjectOf, writeLocalHooks, writeLocalHooksFor } from "./hooks-local";
 
 export type Part = "news" | "trends" | "hooks";
 type RunError = { part: string; source?: string; message: string };
@@ -295,13 +295,19 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
 
 // ───────────── HOOKS ─────────────
 
-export async function generateHookBatch(tone: string = "pertinence"): Promise<{ batchId: string; count: number; ai: boolean }> {
+/** Five hooks in the chosen tone: on the day's news, or all on one chosen article (newsId). */
+export async function generateHookBatch(tone: string = "pertinence", newsId?: string): Promise<{ batchId: string; count: number; ai: boolean }> {
   const sql = db();
   const safeTone = ((TONES as readonly string[]).includes(tone) ? tone : "pertinence") as (typeof TONES)[number];
   const news = await sql<{ id: string; title: string; summary: string; facts: string[]; status: string; category: string; sources: { name: string }[] }[]>`
     select id, title, summary, facts, status, category, sources from news_items
-    where run_id = (select run_id from news_items order by created_at desc limit 1) order by rank limit 10`;
-  if (news.length === 0) throw new Error("Aucune actualité disponible pour générer des hooks");
+    where ${newsId ? sql`id = ${newsId}` : sql`run_id = (select run_id from news_items order by created_at desc limit 1)`} order by rank limit 10`;
+  if (newsId && news.length === 0) {
+    // The article may be gone from the database: use the snapshot kept with the favorite.
+    const [fav] = await sql<{ payload: (typeof news)[number] }[]>`select payload from favorites where kind = 'news' and ref_id = ${newsId}`;
+    if (fav) news.push({ ...fav.payload, id: newsId, facts: fav.payload.facts ?? [], sources: fav.payload.sources ?? [] });
+  }
+  if (news.length === 0) throw new Error(newsId ? "Article introuvable" : "Aucune actualité disponible pour générer des hooks");
   const avoid = (await sql<{ text: string }[]>`select text from hooks order by created_at desc limit 15`).map((r) => r.text);
 
   let rows: { text: string; technique: string; news_item_id: string | null; topic: string | null }[] = [];
@@ -316,7 +322,7 @@ export async function generateHookBatch(tone: string = "pertinence"): Promise<{ 
     }
   }
   if (rows.length === 0) {
-    rows = writeLocalHooks(news, safeTone, avoid).map((h) => ({ text: h.text, technique: h.technique, news_item_id: h.news.id, topic: h.news.title }));
+    rows = (newsId ? writeLocalHooksFor(news[0], safeTone, avoid) : writeLocalHooks(news, safeTone, avoid)).map((h) => ({ text: h.text, technique: h.technique, news_item_id: h.news.id, topic: h.news.title }));
   }
   if (rows.length === 0) throw new Error("Pas assez d'actualités adaptées à ce ton : essayez un autre ton");
   const batchId = crypto.randomUUID();

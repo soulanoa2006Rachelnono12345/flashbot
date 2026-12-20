@@ -96,7 +96,11 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
         </section>
       )}
 
-      <PrepPanel id={item.id} initial={item.prep} aiReady={aiConfigured()} />
+      <Link href={`/hook?news=${item.id}`} className="btn w-full py-4 text-[15px] font-bold" style={{ background: "var(--color-hook)", color: "#111" }}>
+        ⚡ Créer 5 hooks sur cet article
+      </Link>
+
+      {aiConfigured() && <PrepPanel id={item.id} initial={item.prep} aiReady />}
 
       <Section title="Sources">
         <ul className="divide-y divide-[var(--color-line)]">

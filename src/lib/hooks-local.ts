@@ -129,3 +129,21 @@ export function writeLocalHooks(news: HookNews[], tone: LocalTone, avoid: string
   }
   return out;
 }
+
+/** Up to five hooks about one chosen news item, each with a different template. */
+export function writeLocalHooksFor(n: HookNews, tone: LocalTone, avoid: string[] = []): LocalHook[] {
+  const t = normalizeForMatch(n.title);
+  const grave = GRAVE.test(t);
+  if (tone === "humour" && grave) throw new Error("Ce sujet est trop grave pour l'humour : choisissez Pertinence ou Choc.");
+  const subject = attributed(n, subjectOf(n.title));
+  const avoidSet = new Set(avoid);
+  const out: LocalHook[] = [];
+  for (const tpl of shuffle(TEMPLATES[tone])) {
+    if (out.length >= 5) break;
+    if (grave && !tpl.serious) continue;
+    if (tone === "choc" && DEATH.test(t) && !tpl.serious) continue;
+    const text = tpl.make(subject).replace(/…\./g, "…").replace(/…\)\./g, "…)");
+    if (!avoidSet.has(text)) out.push({ text, technique: tpl.technique, news: n });
+  }
+  return out;
+}
