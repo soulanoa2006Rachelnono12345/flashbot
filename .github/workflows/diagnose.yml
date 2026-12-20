@@ -1,0 +1,48 @@
+name: Diagnostic collecte
+on:
+  push:
+    branches: [diag-run]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      pg:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: pw }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres
+      APP_PASSWORD: diag
+      AUTH_SECRET: diag-secret-diag-secret-diag-secret-1234
+      CRON_SECRET: diagcron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build
+      - name: Run real collection
+        run: |
+          mkdir -p diag
+          (PORT=3000 npx next start > diag/server.log 2>&1 &)
+          sleep 8
+          { echo "== site prod"; curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" https://flashbot-mu.vercel.app/login; } > diag/report.txt
+          echo "== cron" >> diag/report.txt
+          curl -s -m 290 -H "Authorization: Bearer diagcron" http://localhost:3000/api/cron -w "\nHTTP %{http_code} %{time_total}s\n" >> diag/report.txt || true
+          psql "$DATABASE_URL" -c "select status, extract(epoch from finished_at-started_at) secs, stats - 'signals' stats, errors from runs" >> diag/report.txt
+          psql "$DATABASE_URL" -c "select rank, title, array_length(array(select jsonb_array_elements(sources)),1) n from news_items order by rank" >> diag/report.txt
+          psql "$DATABASE_URL" -c "select rank, platform, name from trends order by rank" >> diag/report.txt
+          psql "$DATABASE_URL" -c "select kind, name, ok, last_count, last_error from source_status order by kind, ok" >> diag/report.txt
+      - name: Publish report
+        if: always()
+        run: |
+          git config user.name diag-bot; git config user.email diag@users.noreply.github.com
+          git checkout --orphan diag-report
+          git rm -rq --cached . ; git add -f diag; git commit -qm report
+          git push -f origin diag-report
