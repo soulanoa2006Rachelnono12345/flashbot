@@ -87,6 +87,7 @@ create table if not exists trends (
   detected_at timestamptz not null default now()
 );
 create index if not exists trends_run_idx on trends (run_id, rank);
+alter table trends add column if not exists ai boolean not null default true;
 
 create table if not exists hooks (
   id uuid primary key default gen_random_uuid(),

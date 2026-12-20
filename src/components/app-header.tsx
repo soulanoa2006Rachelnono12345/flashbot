@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { recentRuns } from "@/lib/queries";
+import { runSummary } from "@/lib/queries";
 import { clock } from "@/lib/format";
 import { RefreshButton } from "./refresh-button";
 import { IconBookmark, IconSearch } from "./icons";
 
 export async function AppHeader() {
-  const [last] = await recentRuns(1).catch(() => []);
+  const { last, lastGood } = await runSummary().catch(() => ({ last: null, lastGood: null }));
   const dot = !last ? "bg-zinc-500" : last.status === "success" ? "bg-emerald-400" : last.status === "running" ? "bg-sky-400 animate-pulse" : last.status === "partial" ? "bg-amber-400" : "bg-red-500";
-  const when = last?.finished_at ?? last?.started_at;
+  const when = lastGood?.finished_at ?? lastGood?.started_at;
   return (
     <header className="safe-top sticky top-0 z-40 border-b border-[var(--color-line)] bg-[#07080b]/80 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-xl items-center gap-2 px-4">
@@ -22,7 +22,7 @@ export async function AppHeader() {
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <Link href="/search" className="grid h-9 w-9 place-items-center rounded-xl text-white/80" aria-label="Rechercher"><IconSearch size={19} /></Link>
           <Link href="/saved" className="grid h-9 w-9 place-items-center rounded-xl text-white/80" aria-label="Favoris"><IconBookmark size={19} /></Link>
-          <RefreshButton />
+          <RefreshButton lastGoodAt={when ?? null} last={last ? { id: last.id, status: last.status, startedAt: last.started_at } : null} />
         </div>
       </div>
     </header>

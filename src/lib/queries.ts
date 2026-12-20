@@ -12,7 +12,7 @@ export type NewsItem = {
 export type Trend = {
   id: string; rank: number; name: string; description: string; platform: string; why_now: string | null;
   format_example: string | null; adaptation: string | null; example_url: string | null;
-  evidence: { label: string; url: string | null }[]; freshness: string; evolution: string | null; detected_at: string;
+  evidence: { label: string; url: string | null }[]; freshness: string; evolution: string | null; detected_at: string; ai?: boolean;
 };
 export type Hook = { id: string; batch_id: string; text: string; technique: string; topic: string | null; news_item_id: string | null; tone: string | null; created_at: string };
 export type Run = { id: string; trigger: string; parts: string[]; status: string; started_at: string; finished_at: string | null; stats: Record<string, unknown>; errors: { part: string; source?: string; message: string }[] };
@@ -72,6 +72,21 @@ export async function latestHooks(): Promise<Hook[]> {
 export async function recentRuns(limit = 5): Promise<Run[]> {
   const sql = db();
   return plain(await sql`select id, trigger, parts, status, started_at, finished_at, stats - 'signals' as stats, errors from runs order by started_at desc limit ${limit}`);
+}
+
+export async function runById(id: string): Promise<Run | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await db()`select id, trigger, parts, status, started_at, finished_at, stats - 'signals' as stats, errors from runs where id = ${id}`;
+  return rows.length ? plain<Run[]>(rows)[0] : null;
+}
+
+/** Last run of any kind, and last run that produced data. */
+export async function runSummary(): Promise<{ last: Run | null; lastGood: Run | null }> {
+  const sql = db();
+  const [last] = plain<Run[]>(await sql`select id, trigger, parts, status, started_at, finished_at, '{}'::jsonb as stats, errors from runs order by started_at desc limit 1`);
+  const [lastGood] = plain<Run[]>(await sql`select id, trigger, parts, status, started_at, finished_at, '{}'::jsonb as stats, '[]'::jsonb as errors from runs
+    where status in ('success', 'partial') order by started_at desc limit 1`);
+  return { last: last ?? null, lastGood: lastGood ?? null };
 }
 
 export async function sourceStatuses(): Promise<SourceStatus[]> {

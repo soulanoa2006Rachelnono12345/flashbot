@@ -2,6 +2,7 @@ import Link from "next/link";
 import { editionDates, favoriteRefs, latestNews, newsForDate } from "@/lib/queries";
 import { NewsFeed } from "@/components/news-feed";
 import { Empty } from "@/components/empty";
+import { RunNotice } from "@/components/run-notice";
 import { longDate, requestNow, shortDate } from "@/lib/format";
 import { IconAlert } from "@/components/icons";
 
@@ -49,7 +50,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
 
       {items.length === 0 ? (
         <Empty title="Aucune actualité pour l'instant">
-          Appuyez sur <b>Actualiser</b> en haut à droite pour lancer la première collecte. Les actualisations automatiques prendront ensuite le relais.
+          <RunNotice part="news" />
         </Empty>
       ) : (
         <NewsFeed items={items} savedIds={saved} now={now} />

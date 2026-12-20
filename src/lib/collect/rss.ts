@@ -94,7 +94,7 @@ export function parseFeed(xml: string, src: NewsSource): Article[] {
       url = attr(alt, "href") ?? text(alt);
     }
     if (!url) url = text(it.guid);
-    url = url.trim();
+    url = url.trim().replace(/[\s\u0000-\u001F]/g, "");
     if (!title || !/^https?:\/\//.test(url)) continue;
 
     const rawHtml = text(it["content:encoded"]) || text(it.description) || text(it.summary) || text(it.content);
@@ -103,7 +103,7 @@ export function parseFeed(xml: string, src: NewsSource): Article[] {
     if (src.aggregator) {
       const s = it.source;
       const outlet = text(s);
-      if (outlet) sourceName = outlet;
+      if (outlet) sourceName = truncate(outlet, 80);
       // Google News titles end with " - Outlet"
       const dash = title.lastIndexOf(" - ");
       if (dash > 20) {

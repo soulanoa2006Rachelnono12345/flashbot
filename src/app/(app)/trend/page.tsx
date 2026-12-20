@@ -4,6 +4,7 @@ import { dateTime } from "@/lib/format";
 import { FavButton } from "@/components/fav-button";
 import { CopyButton } from "@/components/copy-button";
 import { Empty } from "@/components/empty";
+import { RunNotice } from "@/components/run-notice";
 import { IconExternal } from "@/components/icons";
 
 export const dynamic = "force-dynamic";
@@ -22,13 +23,13 @@ export default async function TrendPage() {
     <div className="tab-trend space-y-4">
       <div>
         <p className="label" style={{ color: "var(--color-trend)" }}>Ce qui fait parler</p>
-        <h1 className="mt-1 text-2xl font-black tracking-tight">5 tendances du moment</h1>
-        {trends[0] && <p className="mt-1 text-xs text-[var(--color-muted)]">Détectées {dateTime(trends[0].detected_at)}</p>}
+        <h1 className="mt-1 text-2xl font-black tracking-tight">{trends.length > 0 ? `${trends.length} tendance${trends.length > 1 ? "s" : ""} du moment` : "Tendances du moment"}</h1>
+        {trends[0] && <p className="mt-1 text-xs text-[var(--color-muted)]">Détectées {dateTime(trends[0].detected_at)}{trends[0].ai === false ? " · classées d'après les signaux publics (sans IA)" : ""}</p>}
       </div>
 
       {trends.length === 0 ? (
         <Empty title="Pas encore de tendances">
-          Lancez une actualisation. L&apos;analyse des tendances nécessite la clé Anthropic ; les signaux bruts s&apos;affichent ci-dessous dans tous les cas.
+          <RunNotice part="trends" />
         </Empty>
       ) : (
         trends.map((t, i) => {
@@ -55,6 +56,9 @@ export default async function TrendPage() {
                 </div>
               )}
               {t.evolution && <p className="text-xs text-[var(--color-muted)]">📈 {t.evolution}</p>}
+              {t.ai === false && t.example_url && (
+                <a href={t.example_url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost w-full justify-center py-2 text-xs"><IconExternal size={14} /> Voir la source</a>
+              )}
               {(t.example_url || t.evidence.length > 0) && (
                 <details className="group">
                   <summary className="cursor-pointer list-none text-xs font-semibold text-[var(--color-trend)]">Preuves & exemples ({t.evidence.length + (t.example_url ? 1 : 0)}) ▾</summary>

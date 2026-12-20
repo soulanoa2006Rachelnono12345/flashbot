@@ -53,17 +53,29 @@ async function collectArticles(errors: RunError[]): Promise<{ articles: Article[
     url: a.url, source_id: a.sourceId, source_name: a.sourceName, title: a.title,
     summary: a.summary || null, image_url: a.image, published_at: a.publishedAt,
   }));
-  const inserted = await sql`insert into articles ${sql(rows, "url", "source_id", "source_name", "title", "summary", "image_url", "published_at")}
-    on conflict (url) do nothing returning url`;
-  const seen = await sql<{ url: string; first_seen_at: Date }[]>`select url, first_seen_at from articles where url = any(${all.map((a) => a.url)})`;
-  const firstSeen = new Map(seen.map((r) => [r.url, r.first_seen_at.getTime()]));
+  let newCount = all.length;
+  const firstSeen = new Map<string, number>();
+  try {
+    let inserted = 0;
+    for (let i = 0; i < rows.length; i += 400) {
+      const chunk = rows.slice(i, i + 400);
+      const r = await sql`insert into articles ${sql(chunk, "url", "source_id", "source_name", "title", "summary", "image_url", "published_at")}
+        on conflict (url) do nothing returning url`;
+      inserted += r.length;
+    }
+    newCount = inserted;
+    const seen = await sql<{ url: string; first_seen_at: Date }[]>`select url, first_seen_at from articles where url = any(${all.map((a) => a.url)})`;
+    for (const r of seen) firstSeen.set(r.url, r.first_seen_at.getTime());
+  } catch (e) {
+    errors.push({ part: "news", source: "Archivage des articles", message: errorMessage(e) });
+  }
 
   const cutoff = Date.now() - FRESH_HOURS * 3.6e6;
   const fresh = all.filter((a) => {
     const t = a.publishedAt ? new Date(a.publishedAt).getTime() : firstSeen.get(a.url) ?? Date.now();
     return t >= cutoff && t <= Date.now() + 3.6e6;
   });
-  return { articles: fresh, newCount: inserted.length };
+  return { articles: fresh, newCount };
 }
 
 function sourcesOf(c: Cluster) {
@@ -77,7 +89,7 @@ function sourcesOf(c: Cluster) {
 async function ogImage(url: string): Promise<string | null> {
   if (url.includes("news.google.com")) return null;
   try {
-    const html = (await fetchText(url, { timeoutMs: 5000 })).slice(0, 200_000);
+    const html = (await fetchText(url, { timeoutMs: 4000 })).slice(0, 200_000);
     const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]*content=["']([^"']+)["']/i) ??
       html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i);
     return m && /^https:\/\//.test(m[1]) ? m[1] : null;
@@ -135,7 +147,7 @@ async function runNews(runId: string, errors: RunError[], stats: Record<string, 
       const arts = r.clusters.flatMap((c) => c.articles);
       const sources = r.clusters.flatMap(sourcesOf).filter((s, j, arr) => arr.findIndex((x) => x.name === s.name) === j).slice(0, 8);
       let image = arts.find((a) => a.image)?.image ?? null;
-      if (!image) for (const s of sources.slice(0, 2)) if ((image = await ogImage(s.url))) break;
+      if (!image && sources[0]) image = await ogImage(sources[0].url);
       const dates = arts.map((a) => a.publishedAt).filter(Boolean).sort() as string[];
       return {
         run_id: runId, edition_date: today, rank: i + 1, title: truncate(r.title, 200), category: r.category, image_url: image,
@@ -178,12 +190,21 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
   const refd = signals.map((s, i) => ({ ...s, ref: `S${i + 1}` }));
   stats.signals = refd; // raw signals stay visible in the UI even without AI
   if (!aiConfigured()) {
-    errors.push({ part: "trends", source: "Claude", message: "ANTHROPIC_API_KEY absente : seules les données brutes sont affichées" });
+    errors.push({ part: "trends", source: "Claude", message: "ANTHROPIC_API_KEY absente : tendances tirées des données brutes, sans analyse" });
+    await saveSignalTrends(runId, refd, stats);
     return;
   }
   const useWeb = env.webSearch();
   if (refd.length === 0 && !useWeb) throw new Error("Aucun signal de tendance disponible");
-  const { trends, seenUrls } = await detectTrends(refd, editionDate(), useWeb);
+  let detected: Awaited<ReturnType<typeof detectTrends>>;
+  try {
+    detected = await detectTrends(refd, editionDate(), useWeb);
+  } catch (e) {
+    errors.push({ part: "trends", source: "Claude", message: `${errorMessage(e)} — tendances tirées des données brutes` });
+    await saveSignalTrends(runId, refd, stats);
+    return;
+  }
+  const { trends, seenUrls } = detected;
   if (useWeb) await setSourceStatus("web-search", "Recherche web (Claude)", "trend", { ok: true, count: seenUrls.size });
 
   const allowed = new Map<string, string>();
@@ -213,6 +234,54 @@ async function runTrends(runId: string, errors: RunError[], stats: Record<string
   stats.trends = rows.length;
 }
 
+const SIGNAL_PLATFORM: Partial<Record<TrendSourceId, string>> = {
+  "google-trends": "Google (recherches)", wikipedia: "Wikipédia", "reddit-france": "Reddit", "reddit-tiktok": "Reddit · vidéos TikTok", youtube: "YouTube",
+};
+const SIGNAL_WHY: Partial<Record<TrendSourceId, string>> = {
+  "google-trends": "Parmi les recherches qui explosent en France aujourd'hui sur Google.",
+  wikipedia: "Une des pages Wikipédia les plus consultées en France hier : les gens cherchent à comprendre ce sujet.",
+  "reddit-france": "Un des sujets les plus discutés du jour sur r/france.",
+  "reddit-tiktok": "Une des vidéos TikTok les plus partagées du jour sur Reddit.",
+  youtube: "Dans les vidéos tendance YouTube en France.",
+};
+
+/**
+ * Without AI: the day's strongest real signals become the trends, one per source in turn
+ * (Google Trends first). Everything shown comes straight from the source; nothing is generated.
+ */
+async function saveSignalTrends(runId: string, signals: Signal[], stats: Record<string, unknown>) {
+  // Two Google searches first (clearest "what France talks about today" signal), then one per source in turn.
+  const bySource = (id: TrendSourceId) => signals.filter((x) => x.source === id && x.label);
+  const queues = [bySource("google-trends").slice(2), bySource("reddit-tiktok"), bySource("wikipedia"), bySource("reddit-france"), bySource("youtube")];
+  const picked: Signal[] = bySource("google-trends").slice(0, 2);
+  const seen = new Set(picked.map((x) => x.label.toLowerCase()));
+  while (picked.length < 5 && queues.some((q) => q.length)) {
+    for (const q of queues) {
+      const next = q.shift();
+      if (!next || seen.has(next.label.toLowerCase())) continue;
+      seen.add(next.label.toLowerCase());
+      picked.push(next);
+      if (picked.length >= 5) break;
+    }
+  }
+  if (picked.length === 0) throw new Error("Aucune source de tendance n'a répondu");
+  const sql = db();
+  const today = editionDate();
+  const rows = picked.slice(0, 5).map((s, i) => {
+    const fresh = s.at && Date.now() - new Date(s.at).getTime() < 48 * 3.6e6;
+    return {
+      run_id: runId, edition_date: today, rank: i + 1, name: s.label,
+      description: s.detail ? `En lien avec : ${s.detail}` : SIGNAL_WHY[s.source] ?? "Sujet en forte hausse.",
+      platform: SIGNAL_PLATFORM[s.source] ?? s.source, why_now: SIGNAL_WHY[s.source] ?? null,
+      format_example: null, adaptation: null, example_url: s.url ?? null,
+      evidence: sql.json([{ label: `${TREND_SOURCES.find((x) => x.id === s.source)?.name ?? s.source}${s.metric ? ` · ${s.metric}` : ""}`, url: s.url ?? null }]),
+      freshness: fresh ? "vérifiée" : s.at ? "probable" : "non vérifiable", evolution: s.metric ?? null, ai: false,
+    };
+  });
+  await sql`insert into trends ${sql(rows)}`;
+  stats.trends = rows.length;
+}
+
 // ───────────── HOOKS ─────────────
 
 export async function generateHookBatch(tone: string = "naturel"): Promise<{ batchId: string; count: number }> {
@@ -237,8 +306,20 @@ export async function generateHookBatch(tone: string = "naturel"): Promise<{ bat
 
 export class RefreshBusyError extends Error {}
 
-export async function runRefresh(trigger: "cron" | "manual", parts: Part[] = ["news", "trends", "hooks"]) {
+/** Takes the refresh lock and records the run. Throws RefreshBusyError if one is running. */
+let schemaChecked = false;
+/** Adds columns introduced after v1, so an existing database keeps working without a manual migration. */
+async function ensureSchema() {
+  if (schemaChecked) return;
   const sql = db();
+  await sql`alter table trends add column if not exists ai boolean not null default true`;
+  await sql`alter table hooks add column if not exists position int not null default 0`;
+  schemaChecked = true;
+}
+
+export async function startRun(trigger: "cron" | "manual", parts: Part[]): Promise<string> {
+  const sql = db();
+  await ensureSchema().catch(() => {});
   // A run older than the 5-min function limit is dead: release its lock.
   await sql`update runs set status = 'error', finished_at = now(), errors = '[{"part":"run","message":"Interrompue (délai dépassé)"}]'::jsonb
     where status = 'running' and started_at < now() - interval '6 minutes'`;
@@ -249,6 +330,17 @@ export async function runRefresh(trigger: "cron" | "manual", parts: Part[] = ["n
     if ((e as { code?: string }).code === "23505") throw new RefreshBusyError("Une actualisation est déjà en cours");
     throw e;
   }
+  return run.id;
+}
+
+export async function runRefresh(trigger: "cron" | "manual", parts: Part[] = ["news", "trends", "hooks"]) {
+  return executeRun(await startRun(trigger, parts), parts);
+}
+
+/** Does the work of a run started with startRun. Never leaves the run marked "running". */
+export async function executeRun(runId: string, parts: Part[] = ["news", "trends", "hooks"]) {
+  const sql = db();
+  const run = { id: runId };
   const errors: RunError[] = [];
   const stats: Record<string, unknown> = {};
   const failed: Part[] = [];
@@ -259,17 +351,22 @@ export async function runRefresh(trigger: "cron" | "manual", parts: Part[] = ["n
       errors.push({ part, message: errorMessage(e) });
     });
 
-  await Promise.all([
-    parts.includes("news") ? guard("news", runNews(run.id, errors, stats)) : null,
-    parts.includes("trends") ? guard("trends", runTrends(run.id, errors, stats)) : null,
-  ]);
-  if (parts.includes("hooks")) {
-    if (!aiConfigured()) errors.push({ part: "hooks", source: "Claude", message: "ANTHROPIC_API_KEY absente : hooks non générés" });
-    else await guard("hooks", generateHookBatch().then((r) => void (stats.hooks = r.count)));
+  let status = "error";
+  try {
+    await Promise.all([
+      parts.includes("news") ? guard("news", runNews(run.id, errors, stats)) : null,
+      parts.includes("trends") ? guard("trends", runTrends(run.id, errors, stats)) : null,
+    ]);
+    if (parts.includes("hooks")) {
+      if (!aiConfigured()) errors.push({ part: "hooks", source: "Claude", message: "ANTHROPIC_API_KEY absente : hooks non générés" });
+      else await guard("hooks", generateHookBatch().then((r) => void (stats.hooks = r.count)));
+    }
+    status = failed.length === parts.length ? "error" : failed.length || errors.length ? "partial" : "success";
+  } catch (e) {
+    errors.push({ part: "run", message: errorMessage(e) });
+  } finally {
+    await sql`update runs set status = ${status}, finished_at = now(), stats = ${sql.json(stats as never)}, errors = ${sql.json(errors)} where id = ${run.id}`;
   }
-
-  const status = failed.length === parts.length ? "error" : failed.length || errors.length ? "partial" : "success";
-  await sql`update runs set status = ${status}, finished_at = now(), stats = ${sql.json(stats as never)}, errors = ${sql.json(errors)} where id = ${run.id}`;
 
   // housekeeping
   await sql`delete from articles where first_seen_at < now() - interval '14 days'`;

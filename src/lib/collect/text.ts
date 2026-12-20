@@ -17,7 +17,7 @@ export function decodeEntities(s: string): string {
 
 export function stripHtml(s: string): string {
   return decodeEntities(
-    s
+    clean(s)
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<br\s*\/?>/gi, " ")
@@ -27,7 +27,13 @@ export function stripHtml(s: string): string {
     .trim();
 }
 
+/** Removes control characters (Postgres rejects \u0000). */
+export function clean(s: string): string {
+  return s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+}
+
 export function truncate(s: string, n: number): string {
+  s = clean(s);
   return s.length <= n ? s : s.slice(0, n - 1).trimEnd() + "…";
 }
 
