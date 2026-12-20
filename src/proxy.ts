@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
-// Everything is private except the login page, the login API, the cron endpoint
+// Everything is private except the login page, the login API, the health check, the cron endpoint
 // (protected by CRON_SECRET) and the PWA static files.
 export async function proxy(req: NextRequest) {
   const ok = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, process.env.AUTH_SECRET);
@@ -17,6 +17,6 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!login|api/auth/login|api/cron|_next/static|_next/image|manifest.webmanifest|sw.js|icons/|favicon.ico|apple-touch-icon.png|robots.txt).*)",
+    "/((?!login|api/auth/login|api/cron|api/health|_next/static|_next/image|manifest.webmanifest|sw.js|icons/|favicon.ico|apple-touch-icon.png|robots.txt).*)",
   ],
 };
