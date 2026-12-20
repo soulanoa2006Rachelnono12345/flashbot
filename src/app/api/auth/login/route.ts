@@ -30,7 +30,9 @@ function dbHelp(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   console.error("[login] database error:", code, msg);
   const where = describeUrl();
-  if (/Tenant or user not found/i.test(msg)) return `Supabase ne reconnaît pas l'utilisateur ou la région${where}`;
+  if (/tenant.{0,80}not found/i.test(msg) || code === "XX000") {
+    return `Supabase ne trouve pas ce projet à cette adresse : copiez l'adresse exacte depuis Supabase → Connect → Transaction pooler (hôte aws-0 ou aws-1, identifiant postgres.<projet>)${where} Détail : ${msg.replace(/postgres\.[a-z0-9]+/gi, "postgres.***").slice(0, 120)}`;
+  }
   if (code === "42P01") return "Les tables n'existent pas : exécutez db/schema.sql dans le SQL Editor de Supabase.";
   if (code === "28P01" || /password authentication/i.test(msg)) return `Mot de passe de la base refusé : vérifiez le mot de passe dans DATABASE_URL (Vercel)${where}`;
   if (/DATABASE_URL/.test(msg)) return "DATABASE_URL n'est pas configurée sur Vercel.";
