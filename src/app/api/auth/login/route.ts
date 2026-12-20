@@ -7,7 +7,7 @@ import { env } from "@/lib/env";
 /** Non-secret description of DATABASE_URL (host, port, user shape) to diagnose typos. */
 function describeUrl(): string {
   const raw = process.env.DATABASE_URL ?? "";
-  if (/\[YOUR-PASSWORD\]/i.test(raw)) return " — « [YOUR-PASSWORD] » est encore dans l'adresse : remplacez-le par votre mot de passe (sans crochets).";
+  if (/\[YOUR-[A-Z-]*PASSWORD\]/i.test(raw)) return " — « [YOUR-…-PASSWORD] » est encore dans l'adresse : remplacez-le par votre mot de passe (sans crochets).";
   if (/^\s*["']|["']\s*$/.test(raw)) return " — la valeur est entourée de guillemets : retirez-les.";
   if (/^\s*DATABASE_URL\s*=/.test(raw)) return " — la valeur commence par « DATABASE_URL= » : ne gardez que postgresql://…";
   try {
