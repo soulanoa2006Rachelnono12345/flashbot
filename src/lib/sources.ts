@@ -83,7 +83,7 @@ export const isExcluded = (text: string) => EXCLUDED_TOPICS.test(normalizeForMat
 
 /** Out of scope for the four categories (sport, entertainment, lifestyle…). */
 export const OFF_TOPIC =
-  /\b(ligue ?1|ligue des champions|champions league|premier league|mercato|psg|om|ol|ballon d.or|match|matchs|entraineur|selectionneur|tennis|rugby|top 14|handball|basket|nba|nfl|f1|formule 1|moto ?gp|cyclisme|biathlon|ski alpin|jo|jeux olympiques|euro feminin|coupe du monde|athletisme|natation|judo|boxe|ufc|horoscope|recette|meteo|programme tv|netflix|cinema|film|album|concert|chanteu\w*|chanson\w*|musique|musicien\w*|rappeur|crooner|pop|rock|icone|artiste|acteur|actrice|people|festival|exposition|musee|star academy|telerealite|loto|euromillions|jeu concours|bons plans|soldes|black friday|promo\w*)\b/;
+  /\b(ligue ?1|ligue des champions|champions league|premier league|mercato|psg|om|ol|ballon d.or|match|matchs|entraineur|selectionneur|tennis|rugby|top 14|handball|basket|nba|nfl|f1|formule 1|moto ?gp|cyclisme|biathlon|ski alpin|jo|jeux olympiques|euro feminin|coupe du monde|athletisme|natation|judo|boxe|ufc|horoscope|recette|meteo|programme tv|netflix|cinema|film|album|concert|chanteu\w*|chanson\w*|musique|musicien\w*|rappeur|crooner|pop|rock|icone|artiste|acteur|actrice|people|festival|exposition|musee|serie televisee|series? tele|voyage de noces|destination|tourisme|star academy|telerealite|loto|euromillions|jeu concours|bons plans|soldes|black friday|promo\w*)\b/;
 
 /** Keyword evidence for each category: [regex, points]. Highest total wins. */
 export const CATEGORY_RULES: Record<Category, [RegExp, number][]> = {
