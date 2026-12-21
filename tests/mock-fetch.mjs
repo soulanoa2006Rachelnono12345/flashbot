@@ -12,10 +12,14 @@ const STORIES = {
   C: { fr: "[TEST] Une IA open source dépasse les modèles propriétaires sur un benchmark", en: "[TEST] Open source AI beats proprietary models on benchmark" },
   D: { fr: "[TEST] Polémique après les propos d'un influenceur sur les impôts", en: "" },
   E: { fr: "[TEST] Un village vend ses maisons à un euro pour attirer des habitants", en: "" },
+  F: { fr: "[TEST] Un incendie ravage un entrepôt près de Lyon, deux pompiers blessés", en: "" },
+  G: { fr: "[TEST] Sommet de l'OTAN : les alliés s'accordent sur de nouvelles sanctions contre la Russie", en: "[TEST] NATO summit: allies agree new sanctions on Russia" },
+  H: { fr: "[TEST] Nvidia chute de 4 % à Wall Street après des résultats décevants", en: "[TEST] Nvidia shares fall 4% on Wall Street after disappointing results" },
+  I: { fr: "[TEST] Le bitcoin repasse au-dessus de 100 000 dollars", en: "" },
 };
 const COVER = {
-  lemonde: ["A", "B", "D"], franceinfo: ["A", "C", "E"], lesechos: ["B", "A"], bfmbusiness: ["B", "D"],
-  "bbc-world": ["A"], "bbc-business": ["B"], guardian: ["C"], numerama: ["C"], "20minutes": ["E", "D"], france24: ["A"],
+  lemonde: ["A", "B", "D", "G"], franceinfo: ["A", "C", "E", "F"], lesechos: ["B", "A", "H"], bfmbusiness: ["B", "D", "H", "I"],
+  "bbc-world": ["A", "G"], "bbc-business": ["B", "H"], guardian: ["C", "G"], numerama: ["C"], "20minutes": ["E", "D", "F"], france24: ["A", "G"],
 };
 function rss(sourceId, items) {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>${sourceId}</title>${items
@@ -87,6 +91,19 @@ globalThis.fetch = async (input, init) => {
     return new Response(JSON.stringify({ items: [{ articles: [{ article: "Accueil", views: 9, rank: 1 }, { article: "Page_de_test", views: 123456, rank: 2 }] }] }));
   }
   if (host === "www.reddit.com") return new Response("blocked", { status: 403 });
+  if (host === "query1.finance.yahoo.com") {
+    const sym = decodeURIComponent(new URL(url).pathname.split("/").pop());
+    const base = 100 + sym.length * 37;
+    const change = ((sym.charCodeAt(1) % 9) - 4) / 100;
+    return new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: base * (1 + change), chartPreviousClose: base, regularMarketTime: Math.floor(now / 1000) - 600, currency: "USD" } }], error: null } }));
+  }
+  if (host === "api.coingecko.com") {
+    return new Response(JSON.stringify([
+      { id: "bitcoin", current_price: 101234, price_change_percentage_24h: 2.41, last_updated: new Date(now).toISOString() },
+      { id: "ethereum", current_price: 3890.5, price_change_percentage_24h: -1.12, last_updated: new Date(now).toISOString() },
+      { id: "solana", current_price: 212.3, price_change_percentage_24h: 5.6, last_updated: new Date(now).toISOString() },
+    ]));
+  }
   if (host.endsWith("example.test") || host.endsWith("picsum.photos") || host === "www.ft.com" || host === "www.lefigaro.fr" || host === "www.theverge.com") {
     return new Response("not found", { status: 404 });
   }

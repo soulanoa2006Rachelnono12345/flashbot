@@ -103,6 +103,16 @@ create table if not exists hooks (
 );
 create index if not exists hooks_created_idx on hooks (created_at desc);
 alter table hooks add column if not exists position int not null default 0;
+alter table news_items add column if not exists latest_at timestamptz;
+alter table news_items add column if not exists outlets int not null default 1;
+alter table news_items add column if not exists quotes jsonb not null default '[]'::jsonb;
+
+create table if not exists market_snapshots (
+  id uuid primary key default gen_random_uuid(),
+  taken_at timestamptz not null default now(),
+  quotes jsonb not null                            -- [{symbol, name, group, price, changePct, at, source}]
+);
+alter table market_snapshots enable row level security;
 
 create table if not exists favorites (
   id uuid primary key default gen_random_uuid(),

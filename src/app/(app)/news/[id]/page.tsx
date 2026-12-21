@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { favoriteRefs, newsItem } from "@/lib/queries";
 import { aiConfigured } from "@/lib/ai";
-import { catStyle, dateTime } from "@/lib/format";
+import { catStyle, dateTime, relTime, requestNow } from "@/lib/format";
 import { SafeImg } from "@/components/safe-img";
-import { CategoryChip, StatusBadge, ViralityMeter } from "@/components/news-card";
+import { CategoryChip, FreshBadge, QuoteChips, StatusBadge, UrgentBadge } from "@/components/news-card";
 import { FavButton } from "@/components/fav-button";
 import { CopyButton } from "@/components/copy-button";
 import { PrepPanel } from "@/components/prep-panel";
@@ -25,6 +25,7 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const [item, saved] = await Promise.all([newsItem(id), favoriteRefs()]);
   if (!item) notFound();
+  const now = requestNow();
   const copySummary = `${item.title}\n\n${item.summary}${item.facts.length ? "\n\n" + item.facts.map((f) => `• ${f}`).join("\n") : ""}\n\nSources : ${item.sources.map((s) => s.name).join(", ")}`;
 
   return (
@@ -42,16 +43,22 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
 
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-1.5">
+          {item.priority && <UrgentBadge />}
           <CategoryChip category={item.category} />
-          {item.priority && <span className="chip bg-[var(--accent)]/15 text-[var(--accent)]">⚡ À traiter</span>}
-          <StatusBadge status={item.status} />
+          <FreshBadge iso={item.latest_at ?? item.published_at} now={now} />
+          <StatusBadge status={item.status} outlets={item.outlets} />
         </div>
         <h1 className="text-[24px] font-black leading-tight tracking-tight">{item.title}</h1>
-        <p className="text-xs text-[var(--color-muted)]">Publié {dateTime(item.published_at)} · {item.sources.length} source{item.sources.length > 1 ? "s" : ""}</p>
+        <p className="text-xs text-[var(--color-muted)]">
+          Première publication {dateTime(item.published_at)}
+          {item.latest_at && item.latest_at !== item.published_at && <> · dernière mise à jour {dateTime(item.latest_at)} ({relTime(item.latest_at, now)})</>}
+          {" "}· {item.sources.length} source{item.sources.length > 1 ? "s" : ""}
+        </p>
+        <QuoteChips quotes={item.quotes} />
       </header>
 
       <Section title="L'essentiel">
-        <p className="text-[15px] leading-relaxed text-white/90">{item.summary}</p>
+        <p className="text-[15px] leading-relaxed text-white/90">{item.summary || "Résumé non fourni par la source : consultez les articles ci-dessous."}</p>
         <CopyButton text={copySummary} label="Copier le résumé" className="mt-3" />
       </Section>
 
@@ -87,12 +94,6 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
         <section className="card space-y-3 border-[var(--accent)]/30 p-4">
           {item.why_video && (<div><p className="label mb-1 !text-[var(--accent)]">Pourquoi en faire une vidéo</p><p className="text-[15px] leading-relaxed">{item.why_video}</p></div>)}
           {item.angle && (<div><p className="label mb-1 !text-[var(--accent)]">Angle proposé</p><p className="text-[15px] leading-relaxed">{item.angle}</p></div>)}
-          {item.virality && (
-            <div className="flex items-start gap-3 rounded-xl bg-black/30 p-3">
-              <ViralityMeter level={item.virality} label />
-              {item.virality_reason && <p className="flex-1 text-xs leading-relaxed text-[var(--color-muted)]">{item.virality_reason}</p>}
-            </div>
-          )}
         </section>
       )}
 

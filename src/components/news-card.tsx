@@ -1,73 +1,90 @@
 import Link from "next/link";
 import type { NewsItem } from "@/lib/queries";
-import { catStyle, relTime, VIRALITY_LEVEL } from "@/lib/format";
+import { catStyle, clock, freshness, pct, pctColor, relTime } from "@/lib/format";
 import { FavButton } from "./fav-button";
 import { SafeImg } from "./safe-img";
 
-export function ViralityMeter({ level, label }: { level: string | null; label?: boolean }) {
-  if (!level) return null;
-  const n = VIRALITY_LEVEL[level] ?? 0;
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-muted)]" title={`Potentiel ${level}`}>
-      <span className="flex items-end gap-[3px]">
-        {[1, 2, 3].map((i) => (
-          <span key={i} className="w-[4px] rounded-sm" style={{ height: 4 + i * 3, background: i <= n ? "var(--accent)" : "#2a2e3a" }} />
-        ))}
-      </span>
-      {label && <span>Potentiel {level}</span>}
-    </span>
-  );
-}
-
-export function StatusBadge({ status }: { status: string }) {
-  if (status === "confirmé") return null;
-  const color = status === "non confirmé" ? "#f87171" : "#fbbf24";
-  return (
-    <span className="chip" style={{ background: `${color}1f`, color }}>
-      ● {status === "non confirmé" ? "Non confirmé" : "En développement"}
-    </span>
-  );
-}
-
 export function CategoryChip({ category }: { category: string }) {
   const s = catStyle(category);
-  return <span className="chip" style={{ background: `${s.color}1f`, color: s.color }}>{s.label}</span>;
+  return <span className="chip" style={{ background: `${s.color}1f`, color: s.color }}>{s.icon} {s.label}</span>;
 }
 
-export function NewsCard({ item, saved, index, now }: { item: NewsItem; saved: boolean; index: number; now: number }) {
-  const lead = item.sources[0]?.name;
+/** "Confirmé par N médias" or "Une seule source pour l'instant". */
+export function StatusBadge({ status, outlets }: { status: string; outlets?: number }) {
+  if (status === "confirmé") {
+    return <span className="chip bg-emerald-500/10 text-emerald-300">✓ {outlets && outlets > 1 ? `${outlets} médias` : "Confirmé"}</span>;
+  }
+  return <span className="chip bg-amber-500/10 text-amber-300">◐ Source unique</span>;
+}
+
+export function FreshBadge({ iso, now }: { iso: string | null; now: number }) {
+  const f = freshness(iso, now);
+  return <span className="chip" style={{ background: `${f.color}1a`, color: f.color }}>{f.label === "Nouveau" ? "● " : ""}{f.label}</span>;
+}
+
+export function UrgentBadge() {
+  return <span className="chip animate-pulse bg-rose-500/20 font-bold text-rose-300">⚡ URGENT</span>;
+}
+
+export function QuoteChips({ quotes }: { quotes: NewsItem["quotes"] }) {
+  if (!quotes?.length) return null;
   return (
-    <Link href={`/news/${item.id}`} className="card fade-in block overflow-hidden active:scale-[0.99] transition" style={{ animationDelay: `${index * 40}ms` }}>
-      {item.image_url ? (
-        <div className="relative aspect-[16/8] w-full overflow-hidden bg-[var(--color-surface-2)]">
-          <SafeImg src={item.image_url} label={catStyle(item.category).label} color={catStyle(item.category).color} eager={index < 2} className="h-full w-full" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0f1116] via-transparent to-black/30" />
-          <span className="absolute left-3 top-3 font-mono text-xs font-bold text-white/90 drop-shadow">#{item.rank}</span>
-          <FavButton kind="news" refId={item.id} initial={saved} className="absolute right-3 top-3" />
+    <div className="flex flex-wrap gap-1.5">
+      {quotes.map((q) => (
+        <span key={q.symbol} className="chip border border-white/10 bg-black/30 font-mono text-[11px]" title={`Cours à ${clock(q.at)}`}>
+          {q.name} <span style={{ color: pctColor(q.changePct) }}>{pct(q.changePct)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function NewsCard({ item, saved, index, now, big }: { item: NewsItem; saved: boolean; index: number; now: number; big?: boolean }) {
+  const s = catStyle(item.category);
+  const when = item.latest_at ?? item.published_at;
+  return (
+    <article
+      className="card fade-in relative overflow-hidden"
+      style={{ animationDelay: `${Math.min(index, 8) * 35}ms`, borderColor: item.priority ? "rgba(244,63,94,.45)" : undefined }}
+    >
+      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: s.color }} />
+      <Link href={`/news/${item.id}`} className="block active:opacity-80">
+        {big && item.image_url && (
+          <div className="relative aspect-[16/8] w-full overflow-hidden bg-[var(--color-surface-2)]">
+            <SafeImg src={item.image_url} label={s.label} color={s.color} eager={index < 2} className="h-full w-full" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0f1116] via-transparent to-transparent" />
+          </div>
+        )}
+        <div className="flex gap-3 p-4 pb-2.5">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {item.priority && <UrgentBadge />}
+              <FreshBadge iso={when} now={now} />
+              <StatusBadge status={item.status} outlets={item.outlets} />
+            </div>
+            <h2 className={`${big ? "text-[18px]" : "text-[16px]"} font-bold leading-snug tracking-tight`}>{item.title}</h2>
+            {item.summary && <p className={`${big ? "line-clamp-3" : "line-clamp-2"} text-[13px] leading-relaxed text-white/65`}>{item.summary}</p>}
+            <QuoteChips quotes={item.quotes} />
+          </div>
+          {!big && item.image_url && (
+            <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl bg-[var(--color-surface-2)]">
+              <SafeImg src={item.image_url} label="" color={s.color} className="h-full w-full" />
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="flex items-center justify-between px-4 pt-4">
-          <span className="font-mono text-xs font-bold text-[var(--color-muted)]">#{item.rank}</span>
-          <FavButton kind="news" refId={item.id} initial={saved} />
-        </div>
-      )}
-      <div className="space-y-2.5 p-4 pt-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <CategoryChip category={item.category} />
-          {item.priority && <span className="chip bg-[var(--accent)]/15 text-[var(--accent)]">⚡ À traiter</span>}
-          <StatusBadge status={item.status} />
-        </div>
-        <h2 className="text-[17px] font-bold leading-snug tracking-tight">{item.title}</h2>
-        <p className="line-clamp-3 text-sm leading-relaxed text-white/65">{item.summary}</p>
-        <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[var(--color-muted)]">
-          <span className="truncate">
-            {lead}
-            {item.sources.length > 1 && <span className="text-white/40"> +{item.sources.length - 1} source{item.sources.length > 2 ? "s" : ""}</span>}
-            {item.published_at && <span> · {relTime(item.published_at, now)}</span>}
-          </span>
-          <ViralityMeter level={item.virality} />
-        </div>
+      </Link>
+      <div className="flex items-center gap-2 px-4 pb-3.5">
+        <p className="min-w-0 flex-1 truncate text-[11px] text-[var(--color-muted)]">
+          <span className="text-white/70">{item.sources[0]?.name}</span>
+          {item.sources.length > 1 && <span> +{item.sources.length - 1}</span>}
+          {item.published_at && <span> · publié {clock(item.published_at)}</span>}
+          {when && <span> · {relTime(when, now)}</span>}
+        </p>
+        <Link href={`/hook?news=${item.id}`} className="btn h-8 shrink-0 px-3 text-[12px] font-bold" style={{ background: "var(--color-hook)", color: "#111" }}>
+          ⚡ Hooks
+        </Link>
+        <FavButton kind="news" refId={item.id} initial={saved} />
       </div>
-    </Link>
+    </article>
   );
 }

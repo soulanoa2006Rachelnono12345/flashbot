@@ -1,37 +1,35 @@
-# Automatic FLASHBOT refresh several times a day (free on GitHub).
+# Keeps FLASHBOT's feed fresh around the clock (free on GitHub for public repos).
 # Repository secrets needed: FLASHBOT_URL (https://your-app.vercel.app) and CRON_SECRET.
+# Each run collects the news (4 categories) and the market data.
 name: FLASHBOT refresh
 
 on:
   schedule:
-    # Heures UTC (Paris = UTC+1 en hiver, UTC+2 en été)
-    - cron: "15 5 * * *"        # ≈ 6h15 : collecte complète (news + tendances + hooks)
-    - cron: "15 9,12,19 * * *"  # ≈ 10h15, 13h15, 20h15 : actualités seulement
-    - cron: "15 16 * * *"       # ≈ 17h15 : collecte complète
+    - cron: "*/15 * * * *" # every 15 minutes, day and night (GitHub may delay runs by a few minutes)
   workflow_dispatch: {}
+
+concurrency:
+  group: flashbot-refresh
+  cancel-in-progress: false
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 7
     steps:
       - name: Trigger refresh
         env:
-          SCHEDULE: ${{ github.event.schedule }}
           FLASHBOT_URL: ${{ secrets.FLASHBOT_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$FLASHBOT_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "Secrets FLASHBOT_URL / CRON_SECRET manquants"; exit 1
+            echo "Secrets FLASHBOT_URL / CRON_SECRET manquants : ajoutez-les dans Settings > Secrets and variables > Actions"; exit 1
           fi
-          PARTS="news,trends,hooks"
-          if [ "$SCHEDULE" = "15 9,12,19 * * *" ]; then PARTS="news"; fi
-          echo "Parties : $PARTS"
-          for attempt in 1 2 3; do
-            code=$(curl -sS -o out.json -w "%{http_code}" --max-time 320 \
-              -H "Authorization: Bearer $CRON_SECRET" "$FLASHBOT_URL/api/cron?parts=$PARTS") || code=000
+          for attempt in 1 2; do
+            code=$(curl -sS -o out.json -w "%{http_code}" --max-time 310 \
+              -H "Authorization: Bearer $CRON_SECRET" "$FLASHBOT_URL/api/cron") || code=000
             echo "Tentative $attempt → HTTP $code"; head -c 1500 out.json; echo
             if [ "$code" = "200" ] || [ "$code" = "409" ]; then exit 0; fi
-            sleep 30
+            sleep 20
           done
           exit 1

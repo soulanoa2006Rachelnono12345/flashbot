@@ -12,8 +12,8 @@ type Props = {
   last: { id: string; status: string; startedAt: string } | null;
 };
 
-const STALE_MS = 3 * 3600e3; // auto-refresh when data is older than this
-const RETRY_GAP_MS = 10 * 60e3; // never auto-start more often than this
+const STALE_MS = 15 * 60e3; // auto-refresh when the feed is older than this
+const RETRY_GAP_MS = 5 * 60e3; // never auto-start more often than this
 
 export function RefreshButton({ lastGoodAt, last }: Props) {
   const router = useRouter();
@@ -113,6 +113,37 @@ export function RefreshButton({ lastGoodAt, last }: Props) {
     }
   }, [last, lastGoodAt, run, resume]);
 
+  // While the app is open: pick up collections made by the scheduler, and refresh
+  // when coming back to the app after a while.
+  useEffect(() => {
+    let known = lastGoodAt ? new Date(lastGoodAt).getTime() : 0;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || busy) return;
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        if (!r.ok) return;
+        const j = (await r.json()) as { runs?: { status: string; started_at: string; finished_at: string | null }[] };
+        const good = j.runs?.find((x) => x.status === "success" || x.status === "partial");
+        const t = good ? new Date(good.finished_at ?? good.started_at).getTime() : 0;
+        if (t > known) {
+          known = t;
+          router.refresh();
+        } else if (Date.now() - known > STALE_MS && !j.runs?.some((x) => x.status === "running")) {
+          void run(true);
+        }
+      } catch {
+        /* offline: try again later */
+      }
+    };
+    const t = setInterval(check, 3 * 60e3);
+    const onVis = () => document.visibilityState === "visible" && void check();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [lastGoodAt, busy, router, run]);
+
   useEffect(() => {
     if (!msg || msg.sticky) return;
     const t = setTimeout(() => setMsg(null), 4000);
@@ -132,7 +163,7 @@ export function RefreshButton({ lastGoodAt, last }: Props) {
             onClick={() => msg?.sticky && setMsg(null)}
             className={`fade-in max-w-md rounded-2xl border px-4 py-2.5 text-center text-xs font-medium leading-relaxed backdrop-blur-xl ${msg && !msg.ok ? "border-red-500/40 bg-red-950/85 text-red-100" : "border-[var(--color-line)] bg-black/80 text-white/90"}`}
           >
-            {busy ? (auto ? "Mise à jour automatique des actus et tendances…" : "Collecte des sources en cours…") : msg?.text}
+            {busy ? (auto ? "Mise à jour automatique du fil…" : "Collecte des sources en cours…") : msg?.text}
             {!busy && msg?.sticky && (
               <span className="mt-1 block text-[11px] opacity-80">
                 <Link href="/status" className="underline">Voir le détail</Link> · toucher pour fermer

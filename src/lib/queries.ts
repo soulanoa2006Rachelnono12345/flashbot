@@ -1,6 +1,9 @@
 import "server-only";
 import { db } from "./db";
 import type { VideoPrep } from "./ai";
+import type { HookQuote } from "./hooks-local";
+import type { Quote } from "./collect/market";
+import { CATEGORIES } from "./sources";
 
 export type NewsSource = { name: string; url: string; published_at: string | null };
 export type NewsItem = {
@@ -8,11 +11,7 @@ export type NewsItem = {
   summary: string; facts: string[]; claims: { who: string; what: string }[]; analysis: string | null; status: string;
   why_video: string | null; angle: string | null; virality: string | null; virality_reason: string | null; priority: boolean;
   sources: NewsSource[]; published_at: string | null; ai: boolean; prep: VideoPrep | null; created_at: string;
-};
-export type Trend = {
-  id: string; rank: number; name: string; description: string; platform: string; why_now: string | null;
-  format_example: string | null; adaptation: string | null; example_url: string | null;
-  evidence: { label: string; url: string | null }[]; freshness: string; evolution: string | null; detected_at: string; ai?: boolean; kind?: string; image_url?: string | null;
+  latest_at: string | null; outlets: number; quotes: HookQuote[];
 };
 export type Hook = { id: string; batch_id: string; text: string; technique: string; topic: string | null; news_item_id: string | null; tone: string | null; created_at: string };
 export type Run = { id: string; trigger: string; parts: string[]; status: string; started_at: string; finished_at: string | null; stats: Record<string, unknown>; errors: { part: string; source?: string; message: string }[] };
@@ -24,22 +23,12 @@ function plain<T>(rows: unknown): T {
   return JSON.parse(JSON.stringify(rows)) as T;
 }
 
+/** The current feed: every story of the latest successful collection, in the four categories. */
 export async function latestNews(): Promise<NewsItem[]> {
   const sql = db();
   return plain(await sql`select *, edition_date::text as edition_date from news_items
-    where run_id = (select run_id from news_items order by created_at desc limit 1) order by rank`);
-}
-
-export async function newsForDate(date: string): Promise<NewsItem[]> {
-  const sql = db();
-  return plain(await sql`select *, edition_date::text as edition_date from news_items
-    where run_id = (select run_id from news_items where edition_date = ${date} order by created_at desc limit 1) order by rank`);
-}
-
-export async function editionDates(): Promise<string[]> {
-  const sql = db();
-  const rows = await sql<{ d: string }[]>`select distinct edition_date::text as d from news_items order by d desc limit 60`;
-  return rows.map((r) => r.d);
+    where run_id = (select run_id from news_items order by created_at desc limit 1) and category in ${sql(CATEGORIES as unknown as string[])}
+    order by category, rank`);
 }
 
 export async function newsItem(id: string): Promise<NewsItem | null> {
@@ -53,20 +42,16 @@ export async function savePrep(id: string, prep: VideoPrep) {
   await db()`update news_items set prep = ${db().json(prep as never)} where id = ${id}`;
 }
 
-export async function latestTrends(): Promise<Trend[]> {
+/** Hooks of one batch, or the latest batch written for a news item. */
+export async function hooksFor(newsId: string, batchId?: string): Promise<Hook[]> {
   const sql = db();
-  return plain(await sql`select * from trends where run_id = (select run_id from trends order by detected_at desc limit 1) order by rank`);
+  return plain(await sql`select * from hooks where batch_id = ${batchId ?? sql`(select batch_id from hooks where news_item_id = ${newsId} order by created_at desc limit 1)`} order by position, created_at`);
 }
 
-export async function latestSignals(): Promise<{ source: string; label: string; metric?: string; url?: string; at?: string }[]> {
-  const sql = db();
-  const rows = await sql<{ s: unknown }[]>`select stats->'signals' as s from runs where stats ? 'signals' order by started_at desc limit 1`;
-  return (rows[0]?.s as never) ?? [];
-}
-
-export async function latestHooks(): Promise<Hook[]> {
-  const sql = db();
-  return plain(await sql`select * from hooks where batch_id = (select batch_id from hooks order by created_at desc limit 1) order by position, created_at`);
+/** Latest market snapshot (indices, stocks, commodities, crypto). */
+export async function latestMarket(): Promise<{ taken_at: string; quotes: Quote[] } | null> {
+  const rows = await db()`select taken_at, quotes from market_snapshots order by taken_at desc limit 1`.catch(() => []);
+  return rows.length ? plain<{ taken_at: string; quotes: Quote[] }[]>(rows)[0] : null;
 }
 
 export async function recentRuns(limit = 5): Promise<Run[]> {

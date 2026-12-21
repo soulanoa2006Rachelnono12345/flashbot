@@ -3,9 +3,6 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { env } from "./env";
-import { CATEGORIES } from "./sources";
-import type { Cluster } from "./collect/cluster";
-import type { Signal } from "./collect/signals";
 
 export class AiUnavailableError extends Error {}
 
@@ -80,143 +77,41 @@ const RULES = `Règles absolues :
 - Une information rapportée par un seul média, ou formulée au conditionnel, n'est jamais présentée comme confirmée.
 - Pas de sensationnalisme trompeur. Ton naturel, français courant, adapté à une vidéo courte face caméra.`;
 
-// ───────────────────────────── NEWS ─────────────────────────────
-
-const NewsItemSchema = z.object({
-  cluster_ids: z.array(z.number().int()).describe("ids des groupes d'articles fournis qui traitent de CE sujet (fusionne les doublons, y compris FR/EN)"),
-  title: z.string().describe("titre accrocheur mais exact, en français, 90 caractères max"),
-  category: z.enum(CATEGORIES),
-  summary: z.string().describe("résumé en 2-3 phrases, en français"),
-  facts: z.array(z.string()).describe("2 à 4 faits essentiels rapportés par les sources"),
-  claims: z.array(z.object({ who: z.string(), what: z.string() })).describe("déclarations attribuées (vide si aucune)"),
-  analysis: z.string().describe("contexte / analyse, clairement de l'interprétation"),
-  status: z.enum(["confirmé", "en développement", "non confirmé"]),
-  why_video: z.string().describe("pourquoi ce sujet mérite une vidéo, 1-2 phrases"),
-  angle: z.string().describe("angle éditorial proposé, 1-2 phrases"),
-  virality: z.enum(["faible", "moyen", "élevé"]),
-  virality_reason: z.string().describe("justification courte de l'estimation"),
-  priority: z.boolean().describe("true si le sujet mérite d'être traité aujourd'hui en priorité"),
-});
-const NewsSchema = z.object({ items: z.array(NewsItemSchema) });
-export type AiNewsItem = z.infer<typeof NewsItemSchema>;
-
-export async function selectNews(clusters: Cluster[], today: string): Promise<AiNewsItem[]> {
-  const input = clusters.map((c) => ({
-    id: c.id,
-    nb_medias: c.outlets.length,
-    medias: c.outlets.slice(0, 8),
-    plus_recent: c.newest,
-    titres: [...new Set(c.articles.map((a) => a.title))].slice(0, 4),
-    extraits: c.articles.map((a) => a.summary).filter(Boolean).slice(0, 2),
-  }));
-  const { data } = await structured(NewsSchema, {
-    system: `Tu es le rédacteur en chef de FLASHBOT, l'assistant de veille d'un créateur de contenu francophone (TikTok / Instagram) qui traite : économie & finance, politique française et internationale, insolite, polémiques et dramas médiatiques, sujets de société, tech & IA, phénomènes viraux.
-${RULES}`,
-    user: `Nous sommes le ${today}. Voici les groupes d'articles collectés ces dernières 36 heures (déjà pré-triés, chaque groupe = un même événement selon un regroupement automatique imparfait).
-
-Sélectionne les 10 sujets les plus intéressants POUR UNE VIDÉO COURTE, pas simplement les plus récents. Critères : importance, impact économique ou social, nombre de médias qui en parlent, caractère surprenant, potentiel de débat, pertinence pour le public français, intérêt international. Varie les catégories. Fusionne les groupes qui parlent du même événement (indique tous leurs ids). Écarte les sujets purement locaux, sportifs de routine, nécrologies sans enjeu, ou les contenus promotionnels.
-
-Classe-les du plus au moins prioritaire.
-
-GROUPES :
-${JSON.stringify(input)}`,
-    maxTokens: 20000,
-    effort: "medium",
-  });
-  return data.items.filter((i) => i.cluster_ids.some((id) => clusters.some((c) => c.id === id))).slice(0, 10);
-}
-
-// ───────────────────────────── TRENDS ─────────────────────────────
-
-const TrendSchema = z.object({
-  trends: z.array(
-    z.object({
-      name: z.string(),
-      description: z.string(),
-      platform: z.enum(["TikTok", "Instagram", "TikTok & Instagram", "YouTube Shorts", "X", "Multi-plateformes"]),
-      why_now: z.string().describe("pourquoi ça marche en ce moment"),
-      format_example: z.string().describe("exemple concret de format à reproduire"),
-      adaptation: z.string().describe("comment l'adapter à un contenu actu / éco / société"),
-      example_url: z.string().describe("URL d'un exemple public parmi les URLs vues (signaux ou recherche), sinon chaîne vide"),
-      evidence: z.array(z.string()).describe("références des signaux (ex: S3) et/ou URLs de recherche qui prouvent la tendance"),
-      freshness: z.enum(["vérifiée", "probable", "non vérifiable"]).describe("vérifiée = source datée de moins de 7 jours"),
-      evolution: z.string().describe("évolution si une donnée fiable existe (ex: trafic Google Trends), sinon chaîne vide"),
-    }),
-  ),
-});
-export type AiTrend = z.infer<typeof TrendSchema>["trends"][number];
-
-export async function detectTrends(signals: (Signal & { ref: string })[], today: string, useWebSearch: boolean) {
-  const tools: Anthropic.Beta.BetaToolUnion[] | undefined = useWebSearch
-    ? [{ type: "web_search_20260318", name: "web_search", max_uses: 5, user_location: { type: "approximate", country: "FR", timezone: "Europe/Paris" } }]
-    : undefined;
-  const { data, seenUrls } = await structured(TrendSchema, {
-    system: `Tu es l'analyste tendances de FLASHBOT pour un créateur francophone qui publie sur TikTok et Instagram (actu, économie, société, tech, polémiques).
-${RULES}
-- Tu n'as PAS accès aux statistiques internes de TikTok ou d'Instagram : ne prétends jamais en avoir. Ne cite pas un chiffre de vues TikTok sauf s'il apparaît dans une source.
-- Ne présente jamais une tendance ancienne comme nouvelle. Si tu ne peux pas dater une tendance, marque-la "non vérifiable".`,
-    user: `Nous sommes le ${today}. Identifie les 5 tendances les plus intéressantes du moment pour ce créateur : sons viraux, formats de vidéo, challenges, mèmes, expressions, concepts humoristiques, débats qui font réagir, tendances culturelles, techniques de montage ou de narration.
-
-Signaux collectés automatiquement (chacun a une référence) :
-${signals.map((s) => `${s.ref} [${s.source}] ${s.label}${s.metric ? ` — ${s.metric}` : ""}${s.detail ? ` — ${s.detail}` : ""}${s.at ? ` (${s.at.slice(0, 10)})` : ""}`).join("\n")}
-
-${useWebSearch ? `Utilise la recherche web (requêtes en français et en anglais, ex. "tendance TikTok" + mois en cours, "trend TikTok France", "son viral TikTok", "Instagram Reels trend") pour trouver des articles RÉCENTS (moins de 7 jours idéalement) qui décrivent des tendances TikTok/Instagram actuelles. Privilégie ces sources pour les tendances propres aux réseaux sociaux, et les signaux ci-dessus pour les sujets qui font parler.` : "La recherche web est désactivée : appuie-toi sur les signaux. Les tendances de format propres à TikTok seront souvent \"non vérifiable\"."}
-
-Chaque tendance doit citer ses preuves dans "evidence". "example_url" doit être une URL réellement vue (signal ou résultat de recherche), sinon vide.`,
-    maxTokens: 16000,
-    effort: "medium",
-    tools,
-  });
-  return { trends: data.trends.slice(0, 5), seenUrls };
-}
-
 // ───────────────────────────── HOOKS ─────────────────────────────
 
-export const HOOK_TECHNIQUES = [
-  "curiosité",
-  "surprise",
-  "contradiction",
-  "question",
-  "chiffre",
-  "situation inattendue",
-  "suspense",
-  "mise en situation",
-  "opposition",
-] as const;
+/** The five editorial angles, always in this order. */
+export const HOOK_ANGLES = ["Choc", "Curiosité", "Controverse", "Chiffre", "Urgence"] as const;
+export type HookAngle = (typeof HOOK_ANGLES)[number];
 
 const HookSchema = z.object({
-  hooks: z.array(
-    z.object({
-      text: z.string().describe("l'accroche, à dire face caméra, 1 à 2 phrases, moins de 25 mots"),
-      technique: z.enum(HOOK_TECHNIQUES),
-      news_index: z.number().int().describe("index du sujet utilisé dans la liste fournie"),
-    }),
-  ),
+  hooks: z
+    .array(z.object({ angle: z.enum(HOOK_ANGLES), text: z.string().describe("l'accroche, à dire face caméra, 1 à 2 phrases, moins de 25 mots") }))
+    .describe("exactement 5 accroches, une par angle, dans l'ordre Choc, Curiosité, Controverse, Chiffre, Urgence"),
 });
-export type AiHook = z.infer<typeof HookSchema>["hooks"][number];
 
-export const TONES = ["pertinence", "choc", "humour"] as const;
-const TONE_GUIDE: Record<string, string> = {
-  pertinence: "clair et utile : pourquoi ce sujet compte pour la personne qui regarde",
-  choc: "percutant, effet de surprise, sans exagérer les faits ni être macabre",
-  humour: "léger et drôle, jamais sur un drame, des morts ou des victimes (choisis alors un autre sujet)",
-};
-
-export async function writeHooks(topics: { title: string; summary: string; facts: string[]; status: string }[], tone: string, avoid: string[]) {
+export async function writeHooks(item: { title: string; summary: string; status: string; sources: { name: string }[] }, numbers: string[], avoid: string[]) {
   const { data } = await structured(HookSchema, {
-    system: `Tu écris des accroches (hooks) pour les 3 premières secondes de vidéos TikTok / Instagram d'un créateur francophone qui parle d'actualité.
+    system: `Tu écris des accroches (hooks) pour les 3 premières secondes de vidéos TikTok / Instagram Reels / YouTube Shorts d'un créateur francophone qui parle d'actualité.
 ${RULES}
-- Une accroche doit pouvoir être prononcée naturellement face caméra : oral, phrases courtes, pas de jargon marketing, pas de "Incroyable !!!", pas de promesse que la vidéo ne tiendra pas.
-- Un chiffre cité doit venir des faits fournis. Si le sujet n'est pas confirmé, l'accroche ne doit pas le présenter comme certain.`,
-    user: `Écris 5 accroches, chacune sur un sujet différent si possible, avec 5 techniques différentes parmi : ${HOOK_TECHNIQUES.join(", ")}.
-Ton demandé : ${tone} (${TONE_GUIDE[tone] ?? tone}).
-${avoid.length ? `Évite de répéter ces accroches déjà proposées :\n${avoid.map((a) => `- ${a}`).join("\n")}\n` : ""}
-Sujets du jour :
-${topics.map((t, i) => `[${i}] ${t.title} (${t.status}) — ${t.summary} Faits : ${t.facts.join(" ; ")}`).join("\n")}`,
-    maxTokens: 8000,
+- Une accroche se dit face caméra : oral, phrases courtes, pas de jargon marketing.
+- Un chiffre cité doit figurer dans le titre, le résumé ou les données fournies. Sinon, l'angle Chiffre met en avant un fait marquant sans chiffre.
+- Si l'information n'est pas confirmée, l'accroche ne la présente pas comme certaine.`,
+    user: `Écris 5 accroches sur CETTE actualité, une par angle, vraiment différentes (pas 5 reformulations) :
+1. Choc : interpelle immédiatement, provoque.
+2. Curiosité : mystère, donne envie de connaître la suite sans tout révéler.
+3. Controverse : une formulation qui suscite le débat.
+4. Chiffre : met en avant une donnée ou un fait marquant (uniquement des chiffres fournis).
+5. Urgence : pourquoi il faut s'y intéresser maintenant.
+${avoid.length ? `Ne répète pas : ${avoid.map((a) => `« ${a} »`).join(" ; ")}\n` : ""}
+Titre : ${item.title}
+Statut : ${item.status === "confirmé" ? `confirmé par ${item.sources.length} médias` : "une seule source pour l'instant"}
+Résumé : ${item.summary}
+Données chiffrées disponibles : ${numbers.join(" ; ") || "aucune"}
+Sources : ${item.sources.map((s) => s.name).join(", ")}`,
+    maxTokens: 4000,
     effort: "medium",
   });
-  return data.hooks.slice(0, 5);
+  return HOOK_ANGLES.map((angle) => data.hooks.find((h) => h.angle === angle)).filter((h): h is { angle: HookAngle; text: string } => Boolean(h));
 }
 
 // ───────────────────────────── VIDEO PREP ─────────────────────────────
