@@ -1,10 +1,11 @@
 # ⚡ FLASHBOT
 
 Veille d'actualité personnelle et générateur d'accroches pour vidéos (TikTok / Instagram).
-Deux onglets seulement :
+Trois onglets :
 
 - **NEWS** : l'actualité des dernières 24 h, en 4 catégories : 🚨 Faits divers · 📈 Finances (avec les marchés en direct) · 🇫🇷 Politique française · 🌍 Politique internationale.
 - **HOOK** : 5 accroches (choc, curiosité, controverse, chiffre, urgence) pour l'article de votre choix.
+- **CRÉATION** : ajoutez vos rushs vidéo (+ une musique), écrivez une consigne de montage, appuyez sur **GENERATE** : la vidéo 9:16 est montée directement sur le téléphone.
 
 Application web mobile-first, installable sur l'écran d'accueil de l'iPhone (PWA), privée (mot de passe). **Gratuite** : aucune clé payante n'est nécessaire.
 
@@ -30,7 +31,7 @@ App ouverte et fil > 15 min        ─► /api/refresh ┤
                                         ▼
                             PostgreSQL (Supabase)
                                         ▼
-                Interface PWA : NEWS · HOOK (+ favoris, recherche, statut)
+                Interface PWA : NEWS · HOOK · CRÉATION (+ favoris, recherche, statut)
 ```
 
 | Brique | Choix |
@@ -100,6 +101,11 @@ Safari → l'URL Vercel → *Partager* → **Sur l'écran d'accueil**.
 - ⭐ Favoris (conservés même après nettoyage), 🔍 Recherche, Statut (dernière collecte, sources en erreur).
 - Conservation : articles bruts 14 jours, cours 3 jours, collectes 10 jours (sauf celles liées à un favori).
 
+- **CRÉATION** : bouton **+** (vidéos de la pellicule, et un fichier audio pour la musique), champ « Consigne de montage », plan de montage affiché avant rendu (ce qui est compris ✓, ce qui ne l'est pas ?), bouton jaune **GENERATE**, puis « Enregistrer » (menu de partage iPhone → Photos, TikTok, Instagram) ou « Télécharger ». Accessible aussi depuis une actu (🎬 Créer la vidéo) ou une accroche (🎬 Monter), qui est alors pré-remplie.
+  - Consignes comprises : passages à garder (« rush 2 de 0:03 à 0:10 », « coupe les 2 premières secondes »), ordre, rushs retirés, durée visée, rythme dynamique, vitesse (accéléré/ralenti), accroche, sous-titres (texte écrit), texte de fin, fondus, zoom lent, filtres (noir et blanc, vintage, couleurs vives, teinte chaude/froide), musique douce/forte, son d'origine coupé, barre de progression, format carré ou horizontal.
+  - Le montage se fait dans le navigateur (canvas + MediaRecorder), en temps réel : les rushs ne quittent jamais le téléphone et rien n'est payant. Pas de transcription automatique de la voix.
+  - Code : `src/lib/edit-plan.ts` (lecture des consignes), `src/lib/render-video.ts` (rendu), `src/components/create-studio.tsx` (interface).
+
 ---
 
 ## 4. Développement
@@ -117,7 +123,7 @@ npm run dev                  # http://localhost:3000
 
 ```
 src/
-  app/(app)/news|hook|saved|search|status   pages
+  app/(app)/news|hook|create|saved|search|status   pages
   app/api/…                                 cron, refresh, hooks, favorites, search, status, health, auth
   lib/collect/                              RSS, regroupement, classement, marchés
   lib/hooks-local.ts                        accroches gratuites (5 angles)

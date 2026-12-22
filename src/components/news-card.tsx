@@ -23,7 +23,7 @@ export function FreshBadge({ iso, now }: { iso: string | null; now: number }) {
 }
 
 export function UrgentBadge() {
-  return <span className="chip animate-pulse bg-rose-500/20 font-bold text-rose-300">⚡ URGENT</span>;
+  return <span className="chip mono animate-pulse bg-rose-500/20 font-bold tracking-widest text-rose-300 shadow-[0_0_16px_-4px_#f43f5e]">⚡ URGENT</span>;
 }
 
 export function QuoteChips({ quotes }: { quotes: NewsItem["quotes"] }) {
@@ -47,12 +47,12 @@ export function NewsCard({ item, saved, index, now, big }: { item: NewsItem; sav
       className="card fade-in relative overflow-hidden"
       style={{ animationDelay: `${Math.min(index, 8) * 35}ms`, borderColor: item.priority ? "rgba(244,63,94,.45)" : undefined }}
     >
-      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: s.color }} />
+      <span className="absolute left-0 top-5 h-10 w-[3px] rounded-r-full" style={{ background: s.color, boxShadow: `0 0 14px 1px ${s.color}` }} />
       <Link href={`/news/${item.id}`} className="block active:opacity-80">
         {big && item.image_url && (
-          <div className="relative aspect-[16/8] w-full overflow-hidden bg-[var(--color-surface-2)]">
+          <div className="relative m-1.5 aspect-[16/8] overflow-hidden rounded-[18px] bg-[var(--color-surface-2)]">
             <SafeImg src={item.image_url} label={s.label} color={s.color} eager={index < 2} className="h-full w-full" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0f1116] via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c13] via-[#0a0c13]/20 to-transparent" />
           </div>
         )}
         <div className="flex gap-3 p-4 pb-2.5">
@@ -67,20 +67,20 @@ export function NewsCard({ item, saved, index, now, big }: { item: NewsItem; sav
             <QuoteChips quotes={item.quotes} />
           </div>
           {!big && item.image_url && (
-            <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl bg-[var(--color-surface-2)]">
+            <div className="h-[76px] w-[76px] shrink-0 overflow-hidden rounded-2xl bg-[var(--color-surface-2)] ring-1 ring-white/10">
               <SafeImg src={item.image_url} label="" color={s.color} className="h-full w-full" />
             </div>
           )}
         </div>
       </Link>
       <div className="flex items-center gap-2 px-4 pb-3.5">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-[var(--color-muted)]">
+        <p className="mono min-w-0 flex-1 truncate text-[10.5px] text-[var(--color-muted)]">
           <span className="text-white/70">{item.sources[0]?.name}</span>
           {item.sources.length > 1 && <span> +{item.sources.length - 1}</span>}
           {item.published_at && <span> · publié {clock(item.published_at)}</span>}
           {when && <span> · {relTime(when, now)}</span>}
         </p>
-        <Link href={`/hook?news=${item.id}`} className="btn h-8 shrink-0 px-3 text-[12px] font-bold" style={{ background: "var(--color-hook)", color: "#111" }}>
+        <Link href={`/hook?news=${item.id}`} className="btn h-8 shrink-0 rounded-xl px-3 text-[12px] font-bold" style={{ background: "linear-gradient(135deg,#ff9a3d,#ff6a00)", color: "#140800", boxShadow: "0 6px 20px -8px #ff7a1a" }}>
           ⚡ Hooks
         </Link>
         <FavButton kind="news" refId={item.id} initial={saved} />

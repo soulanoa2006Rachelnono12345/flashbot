@@ -8,7 +8,8 @@ const isLive = (q: Quote, now: number) => now - new Date(q.at).getTime() < 25 * 
 
 function Tile({ q, now }: { q: Quote; now: number }) {
   return (
-    <div className="rounded-xl border border-white/5 bg-black/25 px-2.5 py-2">
+    <div className="relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2">
+      <span className="absolute inset-x-0 bottom-0 h-[2px]" style={{ background: pctColor(q.changePct), opacity: 0.7, boxShadow: `0 0 10px ${pctColor(q.changePct)}` }} />
       <p className="truncate text-[11px] text-[var(--color-muted)]">{q.name}</p>
       <p className="font-mono text-[13px] font-semibold">{price(q.price, q.group === "indices" ? "" : q.currency)}</p>
       <p className="font-mono text-[12px] font-bold" style={{ color: pctColor(q.changePct) }}>
@@ -40,7 +41,7 @@ export function MarketPanel({ snapshot, now }: { snapshot: { taken_at: string; q
   return (
     <section className="card space-y-3.5 p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="label !text-[#22c55e]">Marchés</p>
+        <p className="label label-dot !text-[#22c55e]">Marchés · live</p>
         <p className="text-[10px] text-[var(--color-muted)]">relevé à {clock(snapshot.taken_at)}</p>
       </div>
 

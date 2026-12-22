@@ -29,7 +29,7 @@ export default async function HookPage({ searchParams }: { searchParams: Promise
     return (
       <div className="tab-hook space-y-4">
         <div className="flex items-center justify-between">
-          <p className="label" style={{ color: "var(--color-hook)" }}>5 hooks pour cette actu</p>
+          <p className="label label-dot" style={{ color: "var(--color-hook)" }}>5 hooks pour cette actu</p>
           <Link href="/hook" className="text-xs text-[var(--color-muted)] underline">Changer d&apos;article</Link>
         </div>
 
@@ -63,8 +63,8 @@ export default async function HookPage({ searchParams }: { searchParams: Promise
   return (
     <div className="tab-hook space-y-4">
       <div>
-        <p className="label" style={{ color: "var(--color-hook)" }}>Les 3 premières secondes</p>
-        <h1 className="mt-1 text-2xl font-black tracking-tight">Choisissez une actu</h1>
+        <p className="label label-dot" style={{ color: "var(--color-hook)" }}>Les 3 premières secondes</p>
+        <h1 className="title-glow mt-1.5 text-[28px] font-black leading-tight tracking-tight">Choisis une actu</h1>
         <p className="mt-1 text-[13px] text-[var(--color-muted)]">5 accroches seront écrites : Choc, Curiosité, Controverse, Chiffre, Urgence.</p>
       </div>
 
@@ -99,12 +99,12 @@ function PickRow({ id, title, category, meta }: { id: string; title: string; cat
   const s = catStyle(category);
   return (
     <Link href={`/hook?news=${id}`} className="card flex items-center gap-3 p-3 active:opacity-80">
-      <span className="h-9 w-1 shrink-0 rounded-full" style={{ background: s.color }} />
+      <span className="h-9 w-1 shrink-0 rounded-full" style={{ background: s.color, boxShadow: `0 0 12px ${s.color}` }} />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-[14px] font-semibold leading-snug">{title}</span>
         <span className="text-[11px] text-[var(--color-muted)]">{meta}</span>
       </span>
-      <span className="shrink-0 text-lg" style={{ color: "var(--color-hook)" }}>⚡</span>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-base" style={{ background: "rgba(255,122,26,.14)", color: "var(--color-hook)", boxShadow: "inset 0 0 0 1px rgba(255,122,26,.35)" }}>⚡</span>
     </Link>
   );
 }

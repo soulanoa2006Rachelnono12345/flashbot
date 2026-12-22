@@ -6,7 +6,7 @@ export function SafeImg({ src, label, color, className = "", eager }: { src: str
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <div className={`grid place-items-center ${className}`} style={{ background: `radial-gradient(120% 120% at 0% 0%, ${color}40, transparent 60%), #0f1116` }}>
+      <div className={`grid place-items-center ${className}`} style={{ background: `radial-gradient(120% 120% at 0% 0%, ${color}40, transparent 60%), #0b0d14` }}>
         <span className="text-3xl font-black uppercase tracking-[0.2em] opacity-20" style={{ color }}>{label}</span>
       </div>
     );

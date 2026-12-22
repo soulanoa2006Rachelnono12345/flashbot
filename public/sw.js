@@ -2,7 +2,7 @@
 // - static assets: cache-first (immutable build files, icons)
 // - pages: network-first, last version kept for offline reading
 // - API: never cached (private, always fresh)
-const VERSION = "fb-v1";
+const VERSION = "fb-v2";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 

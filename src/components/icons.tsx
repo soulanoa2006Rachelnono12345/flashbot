@@ -16,3 +16,10 @@ export const IconExternal = ({ className, size }: P) => (<svg {...base(size)} cl
 export const IconSpark = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" /></svg>);
 export const IconFilm = ({ className, size }: P) => (<svg {...base(size)} className={className}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m10 9 5 3-5 3V9Z" /></svg>);
 export const IconAlert = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>);
+export const IconCreate = ({ className, size }: P) => (<svg {...base(size)} className={className}><rect x="3" y="4" width="14" height="16" rx="3" /><path d="m17 10 4-2.5v9L17 14" /><path d="M10 9v6M7 12h6" /></svg>);
+export const IconPlus = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M12 5v14M5 12h14" /></svg>);
+export const IconX = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M6 6l12 12M18 6 6 18" /></svg>);
+export const IconChevron = ({ className, size, dir = "right" }: P & { dir?: "left" | "right" }) => (<svg {...base(size)} className={className}><path d={dir === "left" ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"} /></svg>);
+export const IconMusic = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></svg>);
+export const IconDownload = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M12 4v11M7 10.5l5 5 5-5" /><path d="M5 20h14" /></svg>);
+export const IconShare = ({ className, size }: P) => (<svg {...base(size)} className={className}><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" /><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" /></svg>);

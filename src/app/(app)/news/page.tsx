@@ -20,20 +20,21 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
     <div className="tab-news">
       <div className="mb-3 flex items-end justify-between gap-3">
         <div>
-          <p className="label" style={{ color: "var(--color-news)" }}>Veille en continu</p>
-          <h1 className="mt-1 text-2xl font-black tracking-tight first-letter:uppercase">{longDate(new Date(now).toISOString())}</h1>
+          <p className="label label-dot" style={{ color: "var(--color-news)" }}>Veille en continu</p>
+          <h1 className="title-glow mt-1.5 text-[28px] font-black leading-tight tracking-tight first-letter:uppercase">{longDate(new Date(now).toISOString())}</h1>
         </div>
         {updated && (
           <Link href="/status" className="shrink-0 text-right text-[10px] leading-tight text-[var(--color-muted)]">
             Fil mis à jour
-            <span className="block font-mono text-[13px] text-white/80">{clock(updated)}</span>
+            <span className="mono block text-[15px] font-semibold text-white/85">{clock(updated)}</span>
           </Link>
         )}
       </div>
 
       {urgent.length > 0 && (
-        <section className="card mb-4 space-y-2 border-rose-500/40 bg-rose-500/[0.06] p-3.5">
-          <p className="label !text-rose-300">⚡ À la une maintenant</p>
+        <section className="card mb-4 space-y-2 overflow-hidden !border-rose-500/30 p-3.5 [background:radial-gradient(120%_100%_at_0%_0%,rgba(244,63,94,.18),transparent_60%),rgba(10,12,19,.85)]">
+          <div className="scan absolute inset-x-0 top-0 h-px" style={{ ["--accent" as string]: "#f43f5e" }} />
+          <p className="label label-dot !text-rose-300">À la une maintenant</p>
           {urgent.map((u) => (
             <Link key={u.id} href={`/news/${u.id}`} className="flex gap-2 text-[14px] font-semibold leading-snug">
               <span className="shrink-0">{catStyle(u.category).icon}</span>

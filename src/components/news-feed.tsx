@@ -18,8 +18,8 @@ export function NewsFeed({ items, savedIds, now, initialCat, market }: { items: 
 
   return (
     <>
-      <div className="sticky top-[calc(env(safe-area-inset-top)+56px)] z-30 -mx-4 mb-4 bg-[#07080b]/90 px-4 py-2 backdrop-blur-xl">
-        <div className="grid grid-cols-4 gap-1.5">
+      <div className="sticky top-[calc(env(safe-area-inset-top)+60px)] z-30 mb-4">
+        <div className="glass grid grid-cols-4 gap-1 rounded-[20px] p-1">
           {CATEGORY_ORDER.map((c) => {
             const s = catStyle(c);
             const on = c === cat;
@@ -30,11 +30,14 @@ export function NewsFeed({ items, savedIds, now, initialCat, market }: { items: 
                 key={c}
                 onClick={() => choose(c)}
                 aria-pressed={on}
-                className="relative flex flex-col items-center gap-0.5 rounded-xl border px-1 py-2 transition"
-                style={{ borderColor: on ? s.color : "var(--color-line)", background: on ? `${s.color}1f` : "transparent" }}
+                className="relative flex flex-col items-center gap-0.5 rounded-2xl px-1 py-2 transition-all duration-300"
+                style={{
+                  background: on ? `linear-gradient(180deg, ${s.color}38, ${s.color}12)` : "transparent",
+                  boxShadow: on ? `inset 0 0 0 1px ${s.color}70, 0 0 24px -8px ${s.color}` : "none",
+                }}
               >
                 {urgent && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />}
-                <span className="text-base leading-none">{s.icon}</span>
+                <span className="text-base leading-none" style={{ filter: on ? "none" : "grayscale(.6) opacity(.75)" }}>{s.icon}</span>
                 <span className="text-center text-[10.5px] font-bold leading-tight" style={{ color: on ? "#fff" : "var(--color-muted)" }}>
                   {c === "politique-fr" ? "Politique FR" : s.label}
                 </span>

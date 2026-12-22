@@ -48,7 +48,7 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
           <FreshBadge iso={item.latest_at ?? item.published_at} now={now} />
           <StatusBadge status={item.status} outlets={item.outlets} />
         </div>
-        <h1 className="text-[24px] font-black leading-tight tracking-tight">{item.title}</h1>
+        <h1 className="title-glow text-[25px] font-black leading-tight tracking-tight">{item.title}</h1>
         <p className="text-xs text-[var(--color-muted)]">
           Première publication {dateTime(item.published_at)}
           {item.latest_at && item.latest_at !== item.published_at && <> · dernière mise à jour {dateTime(item.latest_at)} ({relTime(item.latest_at, now)})</>}
@@ -97,9 +97,14 @@ export default async function NewsDetail({ params }: { params: Promise<{ id: str
         </section>
       )}
 
-      <Link href={`/hook?news=${item.id}`} className="btn w-full py-4 text-[15px] font-bold" style={{ background: "var(--color-hook)", color: "#111" }}>
-        ⚡ Créer 5 hooks sur cet article
-      </Link>
+      <div className="grid grid-cols-2 gap-2">
+        <Link href={`/hook?news=${item.id}`} className="btn py-4 text-[14px] font-bold" style={{ background: "linear-gradient(135deg,#ff9a3d,#ff6a00)", color: "#140800", boxShadow: "0 10px 30px -10px #ff7a1a" }}>
+          ⚡ 5 hooks
+        </Link>
+        <Link href={`/create?news=${item.id}`} className="btn py-4 text-[14px] font-bold" style={{ background: "linear-gradient(135deg,#fff04d,#ffc400)", color: "#111", boxShadow: "0 10px 30px -10px #ffd60a" }}>
+          🎬 Créer la vidéo
+        </Link>
+      </div>
 
       {aiConfigured() && <PrepPanel id={item.id} initial={item.prep} aiReady />}
 

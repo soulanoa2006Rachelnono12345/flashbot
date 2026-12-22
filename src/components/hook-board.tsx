@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Hook } from "@/lib/queries";
 import { CopyButton } from "./copy-button";
 import { FavButton } from "./fav-button";
-import { IconRefresh } from "./icons";
+import { IconCreate, IconRefresh } from "./icons";
 
 const ANGLES: Record<string, { icon: string; label: string; help: string; color: string }> = {
   Choc: { icon: "💥", label: "Choc", help: "interpelle immédiatement", color: "#f43f5e" },
@@ -55,17 +56,20 @@ export function HookBoard({ newsId, initial, savedIds }: { newsId: string; initi
       {hooks.map((h, i) => {
         const a = ANGLES[h.technique] ?? { icon: "•", label: h.technique, help: "", color: "var(--color-hook)" };
         return (
-          <article key={h.id} className={`card fade-in p-4 ${busy ? "opacity-50" : ""}`} style={{ animationDelay: `${i * 60}ms` }}>
+          <article key={h.id} className={`card fade-in overflow-hidden p-4 ${busy ? "opacity-50" : ""}`} style={{ animationDelay: `${i * 60}ms`, background: `radial-gradient(90% 70% at 100% 0%, ${a.color}1c, transparent 60%), rgba(10,12,19,.85)` }}>
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-[var(--color-muted)]">{i + 1}</span>
+                <span className="mono grid h-6 w-6 place-items-center rounded-lg bg-white/5 text-[11px] font-bold text-white/60">{String(i + 1).padStart(2, "0")}</span>
                 <span className="chip font-bold" style={{ background: `${a.color}1f`, color: a.color }}>{a.icon} {a.label}</span>
                 <span className="hidden text-[11px] text-[var(--color-muted)] min-[380px]:inline">{a.help}</span>
               </span>
               <FavButton kind="hook" refId={h.id} initial={savedIds.includes(h.id)} />
             </div>
             <p className="text-[18px] font-semibold leading-snug tracking-tight">« {h.text} »</p>
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex justify-end gap-2">
+              <Link href={`/create?news=${newsId}&hook=${encodeURIComponent(h.text)}`} className="btn h-9 rounded-xl px-3 text-[12px] font-bold" style={{ background: "linear-gradient(135deg,#fff04d,#ffc400)", color: "#111" }}>
+                <IconCreate size={15} /> Monter
+              </Link>
               <CopyButton text={h.text} />
             </div>
           </article>
