@@ -1,5 +1,6 @@
 # Keeps FLASHBOT's feed fresh around the clock (free on GitHub for public repos).
 # Repository secrets needed: FLASHBOT_URL (https://your-app.vercel.app) and CRON_SECRET.
+# A run never fails (no e-mail spam); problems show as warnings and on the Statut page.
 # Each run collects the news (4 categories) and the market data.
 name: FLASHBOT refresh
 
@@ -23,7 +24,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$FLASHBOT_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "Secrets FLASHBOT_URL / CRON_SECRET manquants : ajoutez-les dans Settings > Secrets and variables > Actions"; exit 1
+            echo "::warning::Secrets FLASHBOT_URL / CRON_SECRET manquants : ajoutez-les dans Settings > Secrets and variables > Actions"; exit 0
           fi
           for attempt in 1 2; do
             code=$(curl -sS -o out.json -w "%{http_code}" --max-time 310 \
@@ -32,4 +33,7 @@ jobs:
             if [ "$code" = "200" ] || [ "$code" = "409" ]; then exit 0; fi
             sleep 20
           done
-          exit 1
+          # Never mark the run as failed: GitHub would send an e-mail every 15 minutes.
+          # Source errors are visible on the app's Statut page.
+          echo "::warning::Actualisation non confirmée (HTTP $code)"
+          exit 0
